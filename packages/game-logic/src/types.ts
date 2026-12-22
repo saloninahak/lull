@@ -19,9 +19,8 @@ export type GameId =
   | 'sim'
   | 'wordsearch'
   | 'futoshiki'
-  | 'consequences'
-  | 'onestory'
-  | 'wordwheel';
+  | 'wordwheel'
+  | 'wordsprint';
 
 export type Player = {
   id: string;

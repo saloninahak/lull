@@ -87,9 +87,7 @@ export function useComputer<S, M>({
         : copy.bot.wins
       : null;
 
-  const undo = vsComputer
-    ? () => game.undo((s: S) => statusOf(s).turn === you)
-    : () => game.undo();
+  const undo = vsComputer ? () => game.undo((s: S) => statusOf(s).turn === you) : () => game.undo();
 
   return {
     opponent,

@@ -23,9 +23,8 @@ export const ROOM_SCREENS: Partial<Record<GameId, ComponentType<RoomGameProps>>>
   sim: lazy(() => import('../screens/sim/SimRoom')),
   wordsearch: lazy(() => import('../screens/wordsearch/WordSearchRoom')),
   futoshiki: lazy(() => import('../screens/futoshiki/FutoshikiRoom')),
-  consequences: lazy(() => import('../screens/consequences/ConsequencesRoom')),
-  onestory: lazy(() => import('../screens/onestory/OneStoryRoom')),
   wordwheel: lazy(() => import('../screens/wordwheel/WordWheelRoom')),
+  wordsprint: lazy(() => import('../screens/wordsprint/WordSprintRoom')),
 };
 
 export const READY_ONLINE = Object.keys(ROOM_SCREENS) as GameId[];

@@ -15,6 +15,7 @@
     "rooms": "pnpm --filter @lull/server start",
     "host": "pnpm build && pnpm --filter @lull/server host",
     "build": "pnpm --filter @lull/web build",
+    "build:sprint": "node scripts/build-wordsprint-vectors.mjs",
     "preview": "pnpm --filter @lull/web preview",
     "test": "pnpm -r run --if-present test",
     "typecheck": "pnpm -r run --if-present typecheck",

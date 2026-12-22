@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,6 +8,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import {
   createRoom,
+  hasSprintVectors,
   isError,
   makeCode,
   MAX_MESSAGE_BYTES,
@@ -15,8 +16,10 @@ import {
   ONLINE_GAMES,
   parseClientMessage,
   parseCreateRequest,
+  parseSprintVectors,
   reduceRoom,
   roomView,
+  setSprintVectors,
   type Room,
   type RoomAction,
   type ServerMessage,
@@ -27,6 +30,24 @@ import {
  * runs each message through the shared, tested room and game rules, and
  * sends every phone its own view. nothing here decides a rule.
  */
+
+/**
+ * word sprint judges every guess here, so the server needs the word list
+ * (packages/game-logic/data). without it that one game says so and the rest
+ * carry on.
+ */
+function loadWordList(): void {
+  if (hasSprintVectors()) return;
+  try {
+    const file = new URL(
+      '../../../packages/game-logic/data/wordsprint-vectors.bin',
+      import.meta.url,
+    );
+    setSprintVectors(parseSprintVectors(new Uint8Array(readFileSync(file))));
+  } catch (e) {
+    console.error('word sprint: could not load the word list', e);
+  }
+}
 
 export type ServerOptions = {
   port: number;
@@ -136,6 +157,7 @@ function perMinute(limit: number, now: () => number) {
 }
 
 export function startServer(options: ServerOptions): Promise<RunningServer> {
+  loadWordList();
   const now = options.now ?? Date.now;
   const allowed = options.allowedOrigins ?? [];
   const allowedOrigin = originMatcher(allowed);
@@ -441,6 +463,15 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
           break;
         case 'start':
           action = { type: 'start', by: id, seed: randomInt(2 ** 31), now: t };
+          break;
+        case 'ready':
+          action = {
+            type: 'ready',
+            by: id,
+            ready: msg.ready,
+            seed: randomInt(2 ** 31),
+            now: t,
+          };
           break;
         case 'move':
           action = { type: 'move', by: id, move: msg.move, now: t };

@@ -11,6 +11,8 @@ const screens = {
   '/play/morris': lazy(() => import('./screens/morris/MorrisScreen')),
   '/play/sim': lazy(() => import('./screens/sim/SimScreen')),
   '/play/connect4': lazy(() => import('./screens/connect4/Connect4Screen')),
+  // against the bot
+  '/play/rps': lazy(() => import('./screens/rps/RpsScreen')),
   // on your own
   '/play/sudoku': lazy(() => import('./screens/sudoku/SudokuScreen')),
   '/play/zip': lazy(() => import('./screens/zip/ZipScreen')),
@@ -18,6 +20,7 @@ const screens = {
   '/play/wordsearch': lazy(() => import('./screens/wordsearch/WordSearchScreen')),
   '/play/futoshiki': lazy(() => import('./screens/futoshiki/FutoshikiScreen')),
   '/play/wordwheel': lazy(() => import('./screens/wordwheel/WordWheelScreen')),
+  '/play/wordsprint': lazy(() => import('./screens/wordsprint/WordSprintScreen')),
   '/new': lazy(() => import('./screens/rooms/NewRoomScreen')),
   '/join': lazy(() => import('./screens/rooms/JoinScreen')),
 } as const;

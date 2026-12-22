@@ -34,9 +34,8 @@ export const ONLINE_GAMES: readonly GameId[] = [
   'sim',
   'wordsearch',
   'futoshiki',
-  'consequences',
-  'onestory',
   'wordwheel',
+  'wordsprint',
 ];
 
 export type RoomSeat = {
@@ -75,6 +74,10 @@ export type Room = {
   match: Match | null;
   rounds: number;
   note: RoomNote | null;
+  /** who put the game on the table, or null while nothing is suggested */
+  proposedBy: string | null;
+  /** who has said "I'm in" to the game on the table */
+  ready: string[];
 };
 
 export type RoomAction =
@@ -86,6 +89,11 @@ export type RoomAction =
   | { type: 'move'; by: string; move: unknown; now: number }
   | { type: 'lobby'; by: string }
   | { type: 'tick'; now: number }
+  /**
+   * say "I'm in" (or take it back) to the game on the table. when everyone
+   * who is here has said yes, the round starts, which is why it carries a seed.
+   */
+  | { type: 'ready'; by: string; ready: boolean; seed: Seed; now: number }
   /** ask to take back your own last move */
   | { type: 'takeback'; by: string }
   /** say yes or no to someone else's ask */
@@ -94,7 +102,7 @@ export type RoomAction =
 export type RoomError =
   | 'bad-name'
   | 'full'
-  | 'not-host'
+  | 'not-in-room'
   | 'not-enough'
   | 'already-playing'
   | 'not-playing'
@@ -113,6 +121,8 @@ export type RoomView = {
   options: OptionValues;
   you: string;
   host: string | null;
+  proposedBy: string | null;
+  ready: string[];
   /** the server's clock when this was sent, so timers agree on every pc */
   now: number;
   seats: Array<{ id: string; name: string; connected: boolean; inGame: boolean }>;
@@ -176,8 +186,17 @@ export function createRoom(code: string, game: GameId, options: unknown = {}): R
     match: null,
     rounds: 0,
     note: null,
+    proposedBy: null,
+    ready: [],
   };
 }
+
+/**
+ * a room is a hangout, not a table with an owner: anyone sitting in it can
+ * pick the game, change its options, start a round and go back to the lobby.
+ * (the host is still tracked, but it only decides who is listed first.)
+ */
+const seated = (room: Room, id: string) => room.seats.some((s) => s.id === id);
 
 export function matchStatus(room: Room): Status | null {
   return room.match ? gameOf(room.game).status(room.match.state) : null;
@@ -201,7 +220,37 @@ function removeSeat(room: Room, id: string): Room {
     match = null;
     note = { kind: 'left-mid-game', name: seat.name };
   }
-  return { ...room, seats, match, note, host: room.host === id ? pickHost(seats) : room.host };
+  return {
+    ...room,
+    seats,
+    match,
+    note,
+    ready: room.ready.filter((r) => r !== id),
+    host: room.host === id ? pickHost(seats) : room.host,
+  };
+}
+
+/**
+ * begin a round with whoever is here. shared by "start" and by the last
+ * "I'm in" that makes it unanimous.
+ */
+function startRound(room: Room, seed: Seed, now: number): RoomResult {
+  const game = gameOf(room.game);
+  const players = lineUp(room);
+  if (players.length < game.minPlayers) return { error: 'not-enough' };
+  const round = room.rounds + 1;
+  const state = game.init(
+    players.map((id) => ({ id, name: room.seats.find((s) => s.id === id)!.name })),
+    { ...room.options, seed, now, round },
+  );
+  return {
+    ...room,
+    rounds: round,
+    note: null,
+    proposedBy: null,
+    ready: [],
+    match: { players, state, round },
+  };
 }
 
 /**
@@ -242,7 +291,15 @@ export function reduceRoom(room: Room, action: RoomAction): RoomResult {
         connected: true,
         awaySince: null,
       };
-      return { ...room, seats: [...room.seats, seat], host: room.host ?? action.id };
+      // the first person in picked this game, so it starts out as their suggestion
+      const first = room.seats.length === 0 && room.match === null;
+      return {
+        ...room,
+        seats: [...room.seats, seat],
+        host: room.host ?? action.id,
+        proposedBy: first ? action.id : room.proposedBy,
+        ready: first ? [action.id] : room.ready,
+      };
     }
 
     case 'disconnect':
@@ -257,11 +314,14 @@ export function reduceRoom(room: Room, action: RoomAction): RoomResult {
       return removeSeat(room, action.id);
 
     case 'setup': {
-      if (room.host !== action.by) return { error: 'not-host' };
+      if (!seated(room, action.by)) return { error: 'not-in-room' };
       if (playing(room)) return { error: 'already-playing' };
       const game = action.game;
       if (!ONLINE_GAMES.includes(game as GameId)) return { error: 'bad-game' };
       const id = game as GameId;
+      // putting a game on the table is a suggestion: the others get to say yes.
+      // changing only the options of the game already there is not.
+      const suggesting = id !== room.game || room.proposedBy === null;
       return {
         ...room,
         game: id,
@@ -269,7 +329,29 @@ export function reduceRoom(room: Room, action: RoomAction): RoomResult {
         // a different game is a fresh start: the last result goes
         match: id === room.game ? room.match : null,
         note: null,
+        proposedBy: suggesting ? action.by : room.proposedBy,
+        ready: suggesting ? [action.by] : room.ready,
       };
+    }
+
+    case 'ready': {
+      if (!seated(room, action.by)) return { error: 'not-in-room' };
+      if (playing(room)) return { error: 'already-playing' };
+      const ready = action.ready
+        ? [...new Set([...room.ready, action.by])]
+        : room.ready.filter((id) => id !== action.by);
+      const next: Room = { ...room, ready };
+      // everyone here is in, and it's more than one person: no need to press start
+      const here = room.seats.filter((s) => s.connected).map((s) => s.id);
+      const unanimous =
+        here.length >= 2 &&
+        here.length >= gameOf(room.game).minPlayers &&
+        here.every((id) => ready.includes(id));
+      if (unanimous) {
+        const started = startRound(next, action.seed, action.now);
+        if (!isError(started)) return started;
+      }
+      return next;
     }
 
     case 'tick': {
@@ -288,17 +370,9 @@ export function reduceRoom(room: Room, action: RoomAction): RoomResult {
     }
 
     case 'start': {
-      if (room.host !== action.by) return { error: 'not-host' };
+      if (!seated(room, action.by)) return { error: 'not-in-room' };
       if (playing(room)) return { error: 'already-playing' };
-      const game = gameOf(room.game);
-      const players = lineUp(room);
-      if (players.length < game.minPlayers) return { error: 'not-enough' };
-      const round = room.rounds + 1;
-      const state = game.init(
-        players.map((id) => ({ id, name: room.seats.find((s) => s.id === id)!.name })),
-        { ...room.options, seed: action.seed, now: action.now, round },
-      );
-      return { ...room, rounds: round, note: null, match: { players, state, round } };
+      return startRound(room, action.seed, action.now);
     }
 
     case 'move': {
@@ -346,8 +420,8 @@ export function reduceRoom(room: Room, action: RoomAction): RoomResult {
     }
 
     case 'lobby':
-      if (room.host !== action.by) return { error: 'not-host' };
-      return { ...room, match: null, note: null };
+      if (!seated(room, action.by)) return { error: 'not-in-room' };
+      return { ...room, match: null, note: null, proposedBy: null, ready: [] };
   }
 }
 
@@ -376,6 +450,8 @@ export function roomView(room: Room, viewerId: string, now = 0): RoomView {
     options: room.options,
     you: viewerId,
     host: room.host,
+    proposedBy: room.proposedBy,
+    ready: room.ready,
     now,
     seats: room.seats.map((s) => ({
       id: s.id,

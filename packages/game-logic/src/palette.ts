@@ -30,9 +30,8 @@ export const GAME_ACCENT: Record<GameId, Accent> = {
   sim: 'amber',
   wordsearch: 'green',
   futoshiki: 'red',
-  consequences: 'blue',
-  onestory: 'amber',
   wordwheel: 'green',
+  wordsprint: 'blue',
 };
 
 const ACCENT_ORDER: Accent[] = ['blue', 'amber', 'red', 'green'];

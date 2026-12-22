@@ -4,6 +4,11 @@
  * decorative: the card title carries the meaning.
  */
 
+// small copies of the rock paper scissors stickers (see assets/rps/LICENSE)
+import paperHand from '../../assets/rps/paper-hand-sm.webp';
+import rockHand from '../../assets/rps/rock-hand-sm.webp';
+import scissorsHand from '../../assets/rps/scissors-hand-sm.webp';
+
 const line = 'stroke-faint';
 
 export function TicTacToePreview() {
@@ -136,6 +141,65 @@ export function PictionaryPreview() {
   );
 }
 
+export function WordSprintPreview() {
+  // three hints on top, then guesses as bars that fill to how close they are
+  const bars = [
+    { y: 36, fill: 88, label: '88', strong: true },
+    { y: 48, fill: 54, label: '54', strong: false },
+    { y: 60, fill: 21, label: '21', strong: false },
+  ];
+  return (
+    <svg viewBox="0 0 100 74" className="h-full w-auto" aria-hidden="true" focusable="false">
+      {/* one hint so far, and two still to come */}
+      <rect
+        x="6"
+        y="8"
+        width="26"
+        height="13"
+        rx="6.5"
+        className="fill-surface stroke-faint"
+        strokeWidth="0.8"
+      />
+      <g className="fill-none stroke-faint" strokeWidth="0.8" strokeDasharray="2 1.6">
+        <rect x="37" y="8" width="26" height="13" rx="6.5" />
+        <rect x="68" y="8" width="26" height="13" rx="6.5" />
+      </g>
+      <path
+        d="M13 14.5h12"
+        className="stroke-graphite"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+      {bars.map(({ y, fill, label, strong }) => (
+        <g key={y}>
+          <rect
+            x="6"
+            y={y}
+            width="76"
+            height="9.5"
+            rx="3"
+            className="fill-surface stroke-faint"
+            strokeWidth="0.8"
+          />
+          <rect
+            x="6"
+            y={y}
+            width={(76 * fill) / 100}
+            height="9.5"
+            rx="3"
+            className="fill-blue"
+            fillOpacity={strong ? 0.4 : 0.2}
+          />
+          <text x="94" y={y + 6.8} textAnchor="end" className="fill-ink font-mono" fontSize="5.6">
+            {label}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export function WordChainPreview() {
   return (
     <div
@@ -173,17 +237,24 @@ export function HangmanPreview() {
 }
 
 export function RpsPreview() {
+  const stickers = [
+    { src: rockHand, tilt: -9 },
+    { src: paperHand, tilt: 2 },
+    { src: scissorsHand, tilt: 10 },
+  ];
   return (
-    <div className="flex h-full items-center justify-center gap-5" aria-hidden="true">
-      {(['Rock', 'Paper', 'Scissors'] as const).map((t, i) => (
-        <span
-          key={t}
-          className={`flex size-14 items-center justify-center rounded-full border text-[11px] tracking-[0.02em] ${
-            i === 1 ? 'border-amber text-ink' : 'border-hairline text-muted'
-          }`}
-        >
-          {t}
-        </span>
+    <div className="flex h-full items-center justify-center -space-x-5" aria-hidden="true">
+      {stickers.map(({ src, tilt }) => (
+        <img
+          key={src}
+          src={src}
+          alt=""
+          draggable={false}
+          loading="lazy"
+          decoding="async"
+          style={{ rotate: `${tilt}deg` }}
+          className="sticker h-full w-auto max-w-[36%] object-contain select-none transition-transform duration-300 ease-soft group-hover/card:-translate-y-1.5 motion-reduce:transition-none motion-reduce:group-hover/card:translate-y-0"
+        />
       ))}
     </div>
   );
@@ -378,41 +449,6 @@ export function FutoshikiPreview() {
         <path d="M 16 70 L 19 66 L 22 70" />
       </g>
     </svg>
-  );
-}
-
-export function ConsequencesPreview() {
-  return (
-    <svg viewBox="0 0 100 100" className="h-full w-auto" aria-hidden="true" focusable="false">
-      <rect x="22" y="10" width="56" height="80" rx="4" className="fill-surface stroke-faint" />
-      <g className="stroke-faint" strokeWidth="1" strokeDasharray="3 2.5">
-        <path d="M 22 34 H 78" />
-        <path d="M 22 56 H 78" />
-      </g>
-      <g strokeLinecap="round" strokeWidth="2.4">
-        <path d="M 30 22 H 62" className="stroke-graphite" opacity="0.25" />
-        <path d="M 30 45 H 66" className="stroke-graphite" opacity="0.25" />
-        <path d="M 30 68 H 58" className="stroke-blue" />
-        <path d="M 30 78 H 48" className="stroke-blue" opacity="0.5" />
-      </g>
-    </svg>
-  );
-}
-
-export function OneStoryPreview() {
-  const words = ['Once', 'upon', 'a', 'small', 'and'];
-  return (
-    <p
-      className="max-w-[180px] text-center text-[15px] leading-relaxed text-ink"
-      aria-hidden="true"
-    >
-      {words.map((w, i) => (
-        <span key={w} className={i === words.length - 1 ? 'text-amber' : undefined}>
-          {w}{' '}
-        </span>
-      ))}
-      <span className="text-faint">…</span>
-    </p>
   );
 }
 

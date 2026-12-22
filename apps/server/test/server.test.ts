@@ -156,11 +156,9 @@ describe('room server', () => {
     await ana.next((m) => m.t === 'room' && m.room.seats.length === 2);
     expect(ana.room()!.host).toBe(ANA);
 
-    // only the host can start
-    ben.send({ t: 'start' });
-    expect(await ben.next((m) => m.t === 'error')).toEqual({ t: 'error', error: 'not-host' });
-
-    ana.send({ t: 'start' });
+    // ana picked bingo by making the room, and ben saying "I'm in" starts it
+    expect(ana.room()!.ready).toEqual([ANA]);
+    ben.send({ t: 'ready', ready: true });
     await ana.next((m) => m.t === 'room' && m.room.match !== null);
     await ben.next((m) => m.t === 'room' && m.room.match !== null);
     const anaCard = viewOf(ana).card!;

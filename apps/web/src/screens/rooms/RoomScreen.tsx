@@ -99,67 +99,113 @@ function Lobby({
   send: Send;
   hadMatch: boolean;
 }) {
-  const isHost = room.host === room.you;
   const game = gameOf(room.game);
-  const present = room.seats.filter((s) => s.connected).length;
-  const enough = present >= Math.max(game.minPlayers, 1);
-  const hostName = room.seats.find((s) => s.id === room.host)?.name ?? '';
-  const hostConnected = room.seats.find((s) => s.id === room.host)?.connected ?? false;
+  const here = room.seats.filter((s) => s.connected);
+  const enough = here.length >= Math.max(game.minPlayers, 1);
   const anyAway = room.seats.some((s) => !s.connected);
+  const title = copy.games[room.game].title;
+  const nameOf = (id: string | null) =>
+    id === room.you
+      ? copy.room.you
+      : (room.seats.find((s) => s.id === id)?.name ?? copy.room.someone);
 
-  // state (not refs) so the lobby can notice what changed since it opened:
-  // host duties that just came to you, or a game the host switched
+  // a game is "on the table" once someone has suggested it. everyone else
+  // says they're in, or suggests another. when all of them are in, it starts.
+  const suggested = room.proposedBy !== null;
+  const iAmIn = room.ready.includes(room.you);
+  const iSuggested = room.proposedBy === room.you;
+  const waitingOn = here
+    .filter((s) => s.id !== room.you && !room.ready.includes(s.id))
+    .map((s) => s.name);
+
+  // state (not refs) so the lobby can notice that a game just ended
   const returnedFromGame = hadMatch && !room.match && !room.note;
 
-  const [prevHost, setPrevHost] = useState(room.host);
-  const [becameHost, setBecameHost] = useState(false);
-  if (prevHost !== room.host) {
-    setPrevHost(room.host);
-    if (room.host === room.you) setBecameHost(true);
-  }
-
-  // the host can switch games without anyone leaving. everyone else is told once.
-  const [prevGame, setPrevGame] = useState(room.game);
-  const [switchedTo, setSwitchedTo] = useState<GameId | null>(null);
-  if (prevGame !== room.game) {
-    setPrevGame(room.game);
-    setSwitchedTo(room.host === room.you ? null : room.game);
-  }
-
-  // the game list opens by itself after a game ends, so the host can pick what's next
+  // the list of games opens by itself while nothing is on the table, and on request
   const [picking, setPicking] = useState<boolean | null>(null);
-  const pickerOpen = isHost && (picking ?? returnedFromGame);
+  const pickerOpen = picking ?? !suggested;
   const pickGame = (id: GameId) => {
     setPicking(false);
-    if (id !== room.game) send({ t: 'setup', game: id, options: {} });
+    if (id === room.game && suggested) {
+      // that's the game already on the table, so picking it is saying yes
+      if (!iAmIn) send({ t: 'ready', ready: true });
+      return;
+    }
+    send({ t: 'setup', game: id, options: {} });
   };
 
-  const seats = seatViews(room).map((s) => ({
-    ...s,
-    caption: s.id === room.you ? copy.room.you : s.away ? copy.room.away : s.name,
-  }));
+  const seats = seatViews(room).map((s) => {
+    const name = s.id === room.you ? copy.room.you : s.name;
+    const isIn = room.ready.includes(s.id) && !s.away;
+    const status = s.away ? copy.room.away : isIn ? copy.room.in : copy.room.deciding;
+    return {
+      ...s,
+      caption: suggested ? (
+        <span className="flex flex-col items-center gap-0.5">
+          <span>{name}</span>
+          <span className={isIn ? 'font-medium text-ink' : undefined}>{status}</span>
+        </span>
+      ) : (
+        name
+      ),
+      captionLabel: suggested ? `${name}, ${status}` : name,
+    };
+  });
 
   const line =
-    connection === 'reconnecting' || connection === 'lost'
-      ? connection === 'lost'
-        ? copy.room.lost
-        : copy.room.reconnecting
-      : !enough
-        ? copy.room.waiting
-        : present > game.maxPlayers
-          ? copy.room.takesTurns(game.maxPlayers)
-          : isHost
-            ? copy.room.ready
-            : !hostConnected
-              ? copy.room.hostAway(hostName)
-              : copy.room.hostStarts(hostName);
+    connection === 'lost'
+      ? copy.room.lost
+      : connection === 'reconnecting'
+        ? copy.room.reconnecting
+        : !enough
+          ? copy.room.waiting
+          : here.length > game.maxPlayers
+            ? copy.room.takesTurns(game.maxPlayers)
+            : null;
 
   const specs = GAME_OPTIONS[room.game];
+
+  const picker = pickerOpen ? (
+    <div className="mt-8 flex w-full flex-col items-center">
+      <p className="text-[15px] font-medium text-ink">{copy.room.pickGame}</p>
+      <div
+        role="group"
+        aria-label={copy.room.pickGame}
+        className="mt-3 flex flex-wrap justify-center gap-2"
+      >
+        {READY_ONLINE.map((g) => {
+          const onTable = suggested && g === room.game;
+          return (
+            <button
+              key={g}
+              type="button"
+              aria-pressed={onTable}
+              onClick={() => pickGame(g)}
+              className={
+                onTable
+                  ? 'inline-flex h-10 items-center gap-2 rounded-pill border border-hairline bg-ink/[0.07] px-4 text-[14px] text-ink'
+                  : 'inline-flex h-10 items-center gap-2 rounded-pill border border-hairline bg-surface px-4 text-[14px] text-muted transition-colors duration-200 hover:text-ink'
+              }
+            >
+              {onTable ? (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+              ) : null}
+              {copy.games[g].title}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  ) : (
+    <PillButton variant="ghost" className="mt-3" onClick={() => setPicking(true)}>
+      {copy.room.suggestAnother}
+    </PillButton>
+  );
 
   return (
     <GameScreen
       accent={GAME_ACCENT[room.game]}
-      title={copy.games[room.game].title}
+      title={title}
       subtitle={subtitleFor(room, connection)}
       rules={room.game}
     >
@@ -170,31 +216,23 @@ function Lobby({
             <p className="text-sm font-medium text-ink">{copy.room.leftMidGame(room.note.name)}</p>
             <p className="meta mt-0.5">{copy.room.startNewGame}</p>
           </Notice>
-        ) : becameHost ? (
+        ) : suggested ? (
           <Notice kind="info">
-            <p className="text-sm font-medium text-ink">{copy.room.youAreHost}</p>
-            <p className="meta mt-0.5">{copy.room.hostLeft}</p>
-          </Notice>
-        ) : switchedTo && !isHost ? (
-          <Notice kind="info">
-            <p className="text-sm font-medium text-ink">
-              {copy.room.gameChanged(hostName, copy.games[switchedTo].title)}
+            <p className="text-[15px] font-medium text-ink">
+              {iSuggested
+                ? copy.room.youSuggested(title)
+                : copy.room.suggests(nameOf(room.proposedBy), title)}
             </p>
-            <p className="meta mt-0.5">
-              {hostConnected ? copy.room.hostStarts(hostName) : copy.room.hostAway(hostName)}
-            </p>
+            {iAmIn && waitingOn.length > 0 ? (
+              <p className="meta mt-0.5">{copy.room.waitingOn(waitingOn)}</p>
+            ) : !iAmIn && enough ? (
+              <p className="meta mt-0.5">{copy.room.areYouIn}</p>
+            ) : null}
           </Notice>
-        ) : returnedFromGame && !isHost ? (
-          <Notice kind="info">
-            <p className="text-sm font-medium text-ink">{copy.room.hostEndedGame}</p>
-            <p className="meta mt-0.5">
-              {hostConnected ? copy.room.hostStarts(hostName) : copy.room.hostAway(hostName)}
-            </p>
-          </Notice>
-        ) : returnedFromGame && isHost ? (
+        ) : returnedFromGame ? (
           <Notice kind="info">
             <p className="text-sm font-medium text-ink">{copy.room.backInLobby}</p>
-            <p className="meta mt-0.5">{enough ? copy.room.ready : copy.room.waiting}</p>
+            <p className="meta mt-0.5">{copy.room.whatNext}</p>
           </Notice>
         ) : anyAway ? (
           <Notice kind="muted">
@@ -214,52 +252,16 @@ function Lobby({
           <PlayerRow seats={seats} compact={seats.length > 4} />
         </div>
 
-        {/* the host can change the game without anyone leaving or sharing a new code */}
-        {isHost ? (
-          <div className="mt-8 flex w-full flex-col items-center">
-            {pickerOpen ? (
-              <>
-                <p className="text-[15px] font-medium text-ink">{copy.room.pickGame}</p>
-                <div
-                  role="group"
-                  aria-label={copy.room.pickGame}
-                  className="mt-3 flex flex-wrap justify-center gap-2"
-                >
-                  {READY_ONLINE.map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      aria-pressed={g === room.game}
-                      onClick={() => pickGame(g)}
-                      className={
-                        g === room.game
-                          ? 'inline-flex h-10 items-center gap-2 rounded-pill border border-hairline bg-ink/[0.07] px-4 text-[14px] text-ink'
-                          : 'inline-flex h-10 items-center gap-2 rounded-pill border border-hairline bg-surface px-4 text-[14px] text-muted transition-colors duration-200 hover:text-ink'
-                      }
-                    >
-                      {g === room.game ? (
-                        <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-                      ) : null}
-                      {copy.games[g].title}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <PillButton variant="quiet" onClick={() => setPicking(true)}>
-                {copy.room.changeGame}
-              </PillButton>
-            )}
-          </div>
-        ) : null}
+        {/* with nothing on the table, the list of games comes first */}
+        {!suggested ? picker : null}
 
-        {specs.length > 0 ? (
+        {suggested && specs.length > 0 ? (
           <div className="mt-8 flex flex-col items-center gap-2">
             {specs.map((spec) => {
               const words = copy.options[spec.key];
               const value = room.options[spec.key] ?? spec.initial;
               const label = (v: string | number) => words?.values[String(v)] ?? String(v);
-              return isHost ? (
+              return (
                 <Segmented
                   key={spec.key}
                   label={words?.label ?? spec.key}
@@ -273,27 +275,34 @@ function Lobby({
                     })
                   }
                 />
-              ) : (
-                <p key={spec.key} className="meta">
-                  {label(value)}
-                </p>
               );
             })}
           </div>
         ) : null}
 
-        <p className="mt-7 text-[15px] font-medium text-ink" aria-live="polite">
-          {line}
-        </p>
-        {isHost ? (
+        {line ? (
+          <p className="mt-7 text-[15px] font-medium text-ink" aria-live="polite">
+            {line}
+          </p>
+        ) : null}
+
+        {/* one action: say yes, or start without waiting */}
+        {enough && suggested && !iAmIn ? (
+          <PillButton className="mt-6 min-w-32" onClick={() => send({ t: 'ready', ready: true })}>
+            {copy.room.imIn}
+          </PillButton>
+        ) : (
           <PillButton
-            className="mt-5 min-w-32"
-            disabled={!enough}
+            className="mt-6 min-w-32"
+            disabled={!enough || !suggested}
             onClick={() => send({ t: 'start' })}
           >
-            {copy.room.begin}
+            {waitingOn.length > 0 ? copy.room.startNow : copy.room.begin}
           </PillButton>
-        ) : null}
+        )}
+
+        {/* once a game is on the table, suggesting another is a quiet extra */}
+        {suggested ? picker : null}
       </Card>
     </GameScreen>
   );

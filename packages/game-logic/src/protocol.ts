@@ -11,6 +11,7 @@ export type ClientMessage =
   | { t: 'hello'; code: string; id: string; name: string }
   | { t: 'setup'; game: string; options: Record<string, unknown> }
   | { t: 'start' }
+  | { t: 'ready'; ready: boolean }
   | { t: 'move'; move: unknown }
   | { t: 'lobby' }
   | { t: 'leave' }
@@ -62,6 +63,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return isObject(data.move) ? { t: 'move', move: data.move } : null;
     case 'answer':
       return typeof data.accept === 'boolean' ? { t: 'answer', accept: data.accept } : null;
+    case 'ready':
+      return typeof data.ready === 'boolean' ? { t: 'ready', ready: data.ready } : null;
     case 'start':
     case 'lobby':
     case 'leave':

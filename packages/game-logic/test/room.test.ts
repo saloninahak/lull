@@ -111,9 +111,15 @@ describe('room: seats', () => {
 });
 
 describe('room: playing', () => {
-  it('lets only the host start, with at least two present', () => {
-    expect(reduceRoom(lobby(), { type: 'start', by: BEN, seed: 1, now: 0 })).toEqual({
-      error: 'not-host',
+  it('lets anyone in the room start, with at least two present', () => {
+    // someone who is not sitting in the room can't
+    expect(reduceRoom(lobby(), { type: 'start', by: CARO, seed: 1, now: 0 })).toEqual({
+      error: 'not-in-room',
+    });
+    // but any of the friends who are can, not only the one who made the room
+    expect(run(lobby(), [{ type: 'start', by: BEN, seed: 1, now: 0 }]).match).toMatchObject({
+      players: [ANA, BEN],
+      round: 1,
     });
     const alone = run(createRoom('QBXT', 'bingo'), [join(ANA, 'ana')]);
     expect(reduceRoom(alone, { type: 'start', by: ANA, seed: 1, now: 0 })).toEqual({
@@ -183,13 +189,19 @@ describe('room: playing', () => {
     r = run(r, [{ type: 'start', by: ANA, seed: 9, now: 0 }]);
     expect(r.match!.round).toBe(2);
     expect(bingo.status(stateOf(r)).over).toBe(false);
-    expect(reduceRoom(r, { type: 'lobby', by: BEN })).toEqual({ error: 'not-host' });
+    expect(reduceRoom(r, { type: 'lobby', by: CARO })).toEqual({ error: 'not-in-room' });
+    // either friend can take the room back to the lobby
+    expect(run(r, [{ type: 'lobby', by: BEN }]).match).toBeNull();
     expect(run(r, [{ type: 'lobby', by: ANA }]).match).toBeNull();
   });
 });
 
 describe('room: choosing the game', () => {
-  it('lets the host switch game and options in the lobby, checked against the lists', () => {
+  it('lets anyone in the room switch game and options in the lobby, checked against the lists', () => {
+    // a friend who joined later can pick any game too
+    expect(run(lobby(), [{ type: 'setup', by: BEN, game: 'hangman', options: {} }]).game).toBe(
+      'hangman',
+    );
     const r = run(lobby(), [
       { type: 'setup', by: ANA, game: 'dots', options: { size: 6, nonsense: 1 } },
     ]);
@@ -197,8 +209,8 @@ describe('room: choosing the game', () => {
     expect(r.options).toEqual({ size: 6 });
     const odd = run(lobby(), [{ type: 'setup', by: ANA, game: 'dots', options: { size: 99 } }]);
     expect(odd.options).toEqual({ size: 5 });
-    expect(reduceRoom(lobby(), { type: 'setup', by: BEN, game: 'dots', options: {} })).toEqual({
-      error: 'not-host',
+    expect(reduceRoom(lobby(), { type: 'setup', by: CARO, game: 'dots', options: {} })).toEqual({
+      error: 'not-in-room',
     });
     expect(reduceRoom(lobby(), { type: 'setup', by: ANA, game: 'chess', options: {} })).toEqual({
       error: 'bad-game',
@@ -232,6 +244,111 @@ describe('room: choosing the game', () => {
     expect(run(r, [{ type: 'tick', now: 2000 }])).toBe(r);
     r = run(r, [{ type: 'tick', now: 1000 + 15_000 }]);
     expect(matchStatus(r)).toEqual({ winner: [BEN], over: true });
+  });
+});
+
+describe('room: suggesting a game', () => {
+  const ready = (by: string, yes = true): RoomAction => ({
+    type: 'ready',
+    by,
+    ready: yes,
+    seed: 5,
+    now: 0,
+  });
+  const three = () => run(lobby(), [join(CARO, 'caro', 3)]);
+
+  it('starts with the first person in suggesting the game they picked', () => {
+    const r = lobby();
+    expect(r.proposedBy).toBe(ANA);
+    expect(r.ready).toEqual([ANA]);
+    const view = roomView(r, BEN);
+    expect(view.proposedBy).toBe(ANA);
+    expect(view.ready).toEqual([ANA]);
+  });
+
+  it('starts the round by itself when everyone here has said yes', () => {
+    const r = run(lobby(), [ready(BEN)]);
+    expect(r.match).toMatchObject({ players: [ANA, BEN], round: 1 });
+    // and the table is clear for the next suggestion
+    expect(r.proposedBy).toBeNull();
+    expect(r.ready).toEqual([]);
+  });
+
+  it('waits for the last person in a group of three', () => {
+    let r = run(three(), [ready(BEN)]);
+    expect(r.match).toBeNull();
+    expect(r.ready).toEqual([ANA, BEN]);
+    r = run(r, [ready(CARO)]);
+    expect(r.match).not.toBeNull();
+  });
+
+  it("doesn't wait for someone who is away", () => {
+    const r = run(three(), [{ type: 'disconnect', id: CARO, now: 4 }, ready(BEN)]);
+    expect(r.match!.players).toEqual([ANA, BEN]);
+  });
+
+  it('never starts for one person alone, even in a game one can play', () => {
+    const alone = run(createRoom('QBXT', 'wordsprint'), [join(ANA, 'ana', 1)]);
+    expect(alone.ready).toEqual([ANA]);
+    expect(run(alone, [ready(ANA)]).match).toBeNull();
+    // but they can start it themselves
+    expect(run(alone, [{ type: 'start', by: ANA, seed: 1, now: 0 }]).match).not.toBeNull();
+  });
+
+  it('lets someone take their yes back', () => {
+    const r = run(three(), [ready(BEN), ready(BEN, false)]);
+    expect(r.ready).toEqual([ANA]);
+  });
+
+  it('puts a different game on the table as a new suggestion that asks everyone again', () => {
+    const r = run(three(), [ready(BEN), { type: 'setup', by: BEN, game: 'dots', options: {} }]);
+    expect(r.game).toBe('dots');
+    expect(r.proposedBy).toBe(BEN);
+    expect(r.ready).toEqual([BEN]);
+  });
+
+  it("keeps everyone's yes when only the options change", () => {
+    const r = run(three(), [
+      { type: 'setup', by: ANA, game: 'dots', options: {} },
+      ready(BEN),
+      { type: 'setup', by: CARO, game: 'dots', options: { size: 6 } },
+    ]);
+    expect(r.options).toEqual({ size: 6 });
+    expect(r.proposedBy).toBe(ANA);
+    expect(r.ready).toEqual([ANA, BEN]);
+  });
+
+  it('lets the group suggest the same game again after a round', () => {
+    const over = run(started(), [{ type: 'lobby', by: BEN }]);
+    expect(over.proposedBy).toBeNull();
+    expect(over.ready).toEqual([]);
+    const again = run(over, [{ type: 'setup', by: BEN, game: 'bingo', options: {} }]);
+    expect(again.proposedBy).toBe(BEN);
+    expect(again.ready).toEqual([BEN]);
+  });
+
+  it('forgets the yes of someone who leaves', () => {
+    const r = run(three(), [ready(CARO), { type: 'leave', id: CARO }]);
+    expect(r.ready).toEqual([ANA]);
+  });
+
+  it('only counts people in the room, and not during a round', () => {
+    expect(reduceRoom(lobby(), ready('stranger-0001'))).toEqual({ error: 'not-in-room' });
+    expect(reduceRoom(started(), ready(BEN))).toEqual({ error: 'already-playing' });
+  });
+
+  it('can say yes to go again once a round is over', () => {
+    let r = started();
+    for (let n = 1; n <= 25 && !bingo.status(stateOf(r)).over; n++) {
+      const by = stateOf(r).players[stateOf(r).turn]!;
+      r = run(r, [{ type: 'move', by, now: 0, move: { type: 'call', number: n } }]);
+    }
+    expect(bingo.status(stateOf(r)).over).toBe(true);
+    r = run(r, [ready(ANA)]);
+    expect(r.match!.round).toBe(1);
+    r = run(r, [ready(BEN)]);
+    expect(r.match!.round).toBe(2);
+    expect(bingo.status(stateOf(r)).over).toBe(false);
   });
 });
 
@@ -352,6 +469,8 @@ describe('protocol', () => {
       accept: false,
     });
     expect(parseClientMessage('{"t":"answer","accept":"yes"}')).toBeNull();
+    expect(parseClientMessage('{"t":"ready","ready":true}')).toEqual({ t: 'ready', ready: true });
+    expect(parseClientMessage('{"t":"ready","ready":"yes"}')).toBeNull();
   });
 
   it('rejects anything else', () => {

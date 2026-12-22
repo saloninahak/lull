@@ -8,15 +8,14 @@ No accounts, no ads, no leaderboards, no tracking. Pick a game, start a room, se
 
 ## What's in it
 
-Eighteen small games. Some you can open and play straight away, some need other people in a room.
+Seventeen small games. Some you can open and play straight away, some need other people in a room.
 
 | Play right away | Needs a room |
 | --- | --- |
 | Tic tac toe, Squares, Nine men's morris, Connect four, Sim (two people on one screen) | Bingo |
-| Sudoku, Zip, Hangman, Word search, Futoshiki, Word wheel (on your own) | Pictionary |
-| | Word chain, Rock paper scissors |
+| Sudoku, Zip, Hangman, Word search, Futoshiki, Word wheel, Word sprint (on your own) | Pictionary |
+| Rock paper scissors (against the bot) | Word chain |
 | | Name place animal thing |
-| | Consequences, One-word story |
 
 You can drag the cards into any order, or pin your favourites to the top. It stays that way on your device.
 
@@ -28,7 +27,7 @@ Puzzles are generated fresh each time, and each one has exactly one solution.
 
 - Start a room from any game and share the code or the link.
 - Friends join with just a name. It's saved on their device, nothing more.
-- The host starts the game, and can switch to a different game from the lobby without anyone leaving or getting a new code. If the host leaves, the next person in takes over.
+- Anyone in the room can suggest a game. Everyone sees who is in, and when all of you say "I'm in" the round starts. Someone slow? Anyone can start it anyway. Switch games or go again as often as you like. Nobody leaves and nobody needs a new code.
 - If your connection drops, your seat is held for two minutes.
 - Rooms live in memory on the server and close soon after everyone leaves. Nothing is stored.
 - The server checks every move, so nobody can peek at a private card or a hidden word. It simply never gets sent to them.
@@ -108,3 +107,6 @@ A redeploy or restart closes any open rooms, so it's best to do it when nobody's
 ## Credits
 
 Made for fun by [@saloninahak](https://saloninahak.framer.website).
+
+- Word sprint scores a guess with [GloVe](https://nlp.stanford.edu/projects/glove/) word vectors (Pennington, Socher and Manning, 2014), public domain under the PDDL. How they were shrunk is in `packages/game-logic/data/README.md`.
+- The rock paper scissors pictures are real photos from Wikimedia Commons, cut out and given a border: hands by Fluff and Sertion and scissors by ZooFari (CC BY-SA 3.0), paper by Turinboy (CC BY 2.0), rock by Slashme (CC0). The details are in `apps/web/src/assets/rps/LICENSE`.

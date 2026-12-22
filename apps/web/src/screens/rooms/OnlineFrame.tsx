@@ -103,8 +103,6 @@ export function OnlineFrame({
   const status: Status = hold && match.status.over ? { over: false } : match.status;
   useGameSounds(status, room.you);
   const nameOf = useNames(room);
-  const isHost = room.host === room.you;
-  const hostName = room.seats.find((s) => s.id === room.host)?.name ?? '';
 
   const seats: SeatView[] = seatViews(room, match.players).map((s) => ({
     ...s,
@@ -154,8 +152,6 @@ export function OnlineFrame({
           ? 'below'
           : null;
 
-  // host away at game-over: non-hosts need to know they can't start
-  const hostConnected = room.seats.find((s) => s.id === room.host)?.connected ?? false;
   const isReconnecting = connection === 'reconnecting';
 
   return (
@@ -206,20 +202,7 @@ export function OnlineFrame({
 
         <BelowBoard show={slot}>
           {slot === 'again' ? (
-            isHost ? (
-              <>
-                <PillButton onClick={() => send({ t: 'start' })}>{copy.play.again}</PillButton>
-                <PillButton variant="quiet" onClick={() => send({ t: 'lobby' })}>
-                  {copy.room.pickAnother}
-                </PillButton>
-              </>
-            ) : !hostConnected ? (
-              <p className="text-center text-[15px] text-ink">{copy.room.hostAway(hostName)}</p>
-            ) : (
-              <div className="flex flex-col items-center gap-1">
-                <p className="text-center text-[15px] text-ink">{copy.room.hostNext(hostName)}</p>
-              </div>
-            )
+            <AfterGame room={room} send={send} />
           ) : slot === 'answer' ? (
             <>
               <p className="w-full text-center text-[15px] font-medium text-ink">
@@ -240,6 +223,44 @@ export function OnlineFrame({
         </BelowBoard>
       </GameScreen>
     </MyTurn.Provider>
+  );
+}
+
+/**
+ * what everyone sees under a finished game. "Again?" is a yes, not a command:
+ * the others see who is up for it, and the next round starts as soon as
+ * everyone has said so, or whoever is waiting can start it anyway. anyone can
+ * also go back and suggest a different game. nobody has to join again.
+ */
+export function AfterGame({ room, send }: { room: RoomView; send: Send }) {
+  const here = room.seats.filter((s) => s.connected);
+  const iAmIn = room.ready.includes(room.you);
+  const others = here.filter((s) => s.id !== room.you);
+  const upForIt = others.filter((s) => room.ready.includes(s.id)).map((s) => s.name);
+  const waitingOn = others.filter((s) => !room.ready.includes(s.id)).map((s) => s.name);
+  // on your own there is nobody to ask
+  const alone = here.length < 2;
+
+  return (
+    <div className="flex w-full flex-col items-center gap-3">
+      {iAmIn && waitingOn.length > 0 ? (
+        <p className="text-center text-[15px] text-ink">{copy.room.waitingOn(waitingOn)}</p>
+      ) : !iAmIn && upForIt.length > 0 ? (
+        <p className="text-center text-[15px] text-ink">{copy.room.upForAnother(upForIt)}</p>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {iAmIn && !alone ? (
+          <PillButton onClick={() => send({ t: 'start' })}>{copy.room.startNow}</PillButton>
+        ) : (
+          <PillButton onClick={() => send(alone ? { t: 'start' } : { t: 'ready', ready: true })}>
+            {copy.play.again}
+          </PillButton>
+        )}
+        <PillButton variant="quiet" onClick={() => send({ t: 'lobby' })}>
+          {copy.room.pickAnother}
+        </PillButton>
+      </div>
+    </div>
   );
 }
 

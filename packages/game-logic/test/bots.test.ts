@@ -109,7 +109,8 @@ describe('the computer', () => {
       const end = playOut(
         tictactoe,
         tictactoe.init(two),
-        (s, me) => tictactoeBot(s, me, 'hard', { random: seeded(seed), now: clock, budgetMs: 1000 }),
+        (s, me) =>
+          tictactoeBot(s, me, 'hard', { random: seeded(seed), now: clock, budgetMs: 1000 }),
         seeded(seed * 31),
       );
       expect(tictactoe.status(end).winner ?? []).not.toContain('a');

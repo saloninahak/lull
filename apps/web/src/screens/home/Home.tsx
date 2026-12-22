@@ -15,13 +15,11 @@ import { GameCard } from './GameCard';
 import {
   BingoPreview,
   Connect4Preview,
-  ConsequencesPreview,
   DotsPreview,
   FutoshikiPreview,
   HangmanPreview,
   MorrisPreview,
   NpatPreview,
-  OneStoryPreview,
   PictionaryPreview,
   RpsPreview,
   SimPreview,
@@ -29,6 +27,7 @@ import {
   TicTacToePreview,
   WordChainPreview,
   WordSearchPreview,
+  WordSprintPreview,
   WordWheelPreview,
   ZipPreview,
 } from './previews';
@@ -50,16 +49,16 @@ const games: readonly Tile[] = [
   { id: 'pictionary', preview: <PictionaryPreview /> },
   { id: 'wordchain', preview: <WordChainPreview /> },
   { id: 'hangman', preview: <HangmanPreview />, solo: true },
-  { id: 'rps', preview: <RpsPreview /> },
+  // hands are hidden until everyone has thrown, so it is the bot on this screen, or a room
+  { id: 'rps', preview: <RpsPreview />, solo: true },
   { id: 'sudoku', preview: <SudokuPreview />, solo: true },
   { id: 'zip', preview: <ZipPreview />, solo: true },
   { id: 'npat', preview: <NpatPreview /> },
   { id: 'sim', preview: <SimPreview />, sameScreen: true },
   { id: 'wordsearch', preview: <WordSearchPreview />, solo: true },
   { id: 'futoshiki', preview: <FutoshikiPreview />, solo: true },
-  { id: 'consequences', preview: <ConsequencesPreview /> },
-  { id: 'onestory', preview: <OneStoryPreview /> },
   { id: 'wordwheel', preview: <WordWheelPreview />, solo: true },
+  { id: 'wordsprint', preview: <WordSprintPreview />, solo: true },
 ];
 
 type SheetName = 'about' | 'changelog';

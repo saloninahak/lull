@@ -75,6 +75,7 @@ export const copy = {
     consequences: { title: 'Consequences', line: 'Write a line, fold, pass. Read the chaos.' },
     onestory: { title: 'One-word story', line: 'A story built one word at a time.' },
     wordwheel: { title: 'Word wheel', line: 'Swipe letters into a tiny crossword.' },
+    wordsprint: { title: 'Word sprint', line: 'Five hints, five guesses, one word.' },
   },
 
   /** lobby choices per game. keys match GAME_OPTIONS in the rules package. */
@@ -135,9 +136,9 @@ export const copy = {
 
   about: [
     'Pick a game, start a room, and send the four-letter code or the link to your friends.',
-    "They join with just a name. The host starts when everyone's in.",
-    'Sudoku, Zip, Hangman, Word search, Futoshiki and Word wheel also work on your own. No room needed.',
-    'Tic tac toe, Squares, Morris, Sim and Connect four open straight away for two people on one screen.',
+    "They join with just a name. Anyone can suggest a game, everyone taps I'm in, and it starts. Switch games as often as you like with the same code.",
+    'Sudoku, Zip, Hangman, Word search, Futoshiki, Word wheel and Word sprint also work on your own. No room needed.',
+    'Tic tac toe, Squares, Morris, Sim and Connect four open straight away for two people on one screen, or against the bot. Rock paper scissors opens against the bot.',
     'Drag the cards into any order you like, or pin your favourites. It stays that way on this device.',
     'Music and sound effects have their own switches, top right.',
     'No accounts and no tracking. Your name stays on your device.',
@@ -145,7 +146,11 @@ export const copy = {
   ],
 
   changelog: [
-    'Hosts can switch games from the lobby, so the same group keeps playing with the same code.',
+    'Rock paper scissors against the bot, at three levels. The hands, the rock, the paper and the scissors are real photos now, stuck on like stickers.',
+    'Word sprint scores a guess by how close it is in meaning. A word it does not know is turned down, and costs nothing.',
+    'Consequences and One-word story are gone.',
+    'Word sprint: one hint to start, and every wrong guess shows the next. On your own, or race friends.',
+    'In a room, anyone can suggest a game. When everyone says "I\'m in", it starts. The same group keeps playing, game after game, with the same code.',
     'Whose turn it is, and what to do next, is now big and clear. Skribbl is gone: it was Pictionary.',
     'Softer background music: a tanpura drone, a slow flute, and a little santoor.',
     'Music and sound effects can be switched on and off separately.',
@@ -163,7 +168,7 @@ export const copy = {
     'Bingo is notebook bingo now.',
     'The first four: Tic tac toe, Squares, Morris and Bingo.',
   ],
-  changelogDate: '7 Nov 2026',
+  changelogDate: '22 Dec 2026',
 
   /** the rules, a few short lines per game */
   rules: {
@@ -223,6 +228,8 @@ export const copy = {
       'Rock beats scissors, scissors beat paper, paper beats rock.',
       'When exactly two shapes show, everyone with the winning one scores.',
       'All the same, or all three, is a wash.',
+      'On your own you play the bot. It throws at the same time as you and only knows what you threw before. Easy mostly throws at random but likes to repeat itself. Medium notices which throw you favour. Hard looks for patterns in what you do.',
+      'The pictures are real photos from Wikimedia Commons, cut out and given a border. Hands by Fluff and Sertion, scissors by ZooFari (CC BY-SA 3.0), paper by Turinboy (CC BY 2.0), rock by Slashme (CC0).',
     ],
     sudoku: [
       'Fill every row, column and 3×3 box with 1 to 9, each once.',
@@ -268,6 +275,14 @@ export const copy = {
       'The middle button shuffles the wheel. On your own, a hint shows one letter.',
       "With friends it's a race on the same wheel. First to fill the grid wins.",
     ],
+    wordsprint: [
+      'Five hints point at one secret word. You start with just the first.',
+      'Type a guess and see how close it is, from 0 to 100. A closer word fills more of its bar.',
+      'Every wrong guess shows the next hint. You get five guesses, and the last one comes with all five hints.',
+      'The hints themselves can’t be guessed while they’re showing.',
+      'The score says how close a word is in meaning, out of about 20,000 common words. 99 is as near as a word gets.',
+      "With friends it's a race on the same word. First to find it wins. If nobody does, the closest guess wins.",
+    ],
     sim: [
       'Six dots, and fifteen lines between them. Take turns drawing one line in your color.',
       'Make a triangle in your own color, its corners on three of the dots, and you lose.',
@@ -297,7 +312,7 @@ export const copy = {
     sameScreen: 'On this screen',
     players: 'Players',
     board: 'Board',
-    turn: (name: string) => `${name}'s turn`,
+    turn: (name: string) => (name === 'You' ? 'Your turn' : `${name}'s turn`),
     goesAgain: (name: string) => `${name} goes again`,
     wins: (names: readonly string[]) =>
       names.length === 1 ? `${names[0]} wins` : `${listNames(names)} share it`,
@@ -374,6 +389,7 @@ export const copy = {
     rock: 'Rock',
     paper: 'Paper',
     scissors: 'Scissors',
+    vsBot: 'Against the bot',
     pick: 'Pick your hand.',
     thrown: 'Locked in. Waiting for the others…',
     ready: 'Ready',
@@ -522,6 +538,36 @@ export const copy = {
     left: (n: number) => (n === 1 ? 'One word left.' : `${n} words left.`),
     race: 'Same wheel for everyone. First to fill the grid wins.',
     progress: (name: string, n: number, of: number) => `${name}, ${n} of ${of} words`,
+  },
+
+  wordsprint: {
+    hints: 'The hints',
+    hintOf: (n: number, of: number) => `Hint ${n} of ${of}`,
+    newHint: 'Every wrong guess shows the next hint.',
+    guessLabel: 'Your guess',
+    placeholder: 'A word it could be',
+    guess: 'Guess',
+    guesses: 'Guesses so far',
+    left: (n: number) => (n === 1 ? 'One guess left.' : `${n} guesses left.`),
+    race: 'First to find it wins.',
+    waitOthers: 'Out of guesses. Waiting for the others...',
+    over: 'Out of guesses.',
+    wasWord: 'The word was',
+    guessesUsed: (n: number) => (n === 1 ? 'In one guess.' : `In ${n} guesses.`),
+    foundShort: 'Found it',
+    progress: (name: string, used: number, of: number, found: boolean) =>
+      found
+        ? `${name}, found it in ${used} ${used === 1 ? 'guess' : 'guesses'}`
+        : `${name}, ${used} of ${of} guesses used`,
+    loading: 'Loading the word list...',
+    loadFailed: "Couldn't load the word list.",
+    bad: {
+      'bad-word': 'One word, letters only.',
+      'a-hint': "That's one of the hints.",
+      repeat: 'You already tried that.',
+      'unknown-word': "I don't know that word. Try another.",
+      'no-word-list': "The word list isn't ready yet. Try again in a moment.",
+    } as Record<string, string>,
   },
 
   futoshiki: {
@@ -688,7 +734,7 @@ export const copy = {
 
   /* rooms ------------------------------------------------------------------ */
   room: {
-    pickGame: 'Pick a game',
+    pickGame: 'What shall we play?',
     change: 'Change',
     done: 'Done',
     seconds: (n: number) => `${n}s`,
@@ -717,9 +763,6 @@ export const copy = {
     waiting: 'Waiting for the others...',
     ready: 'Everyone here? Start when ready.',
     begin: 'Start',
-    hostStarts: (name: string) => `${name} starts the game.`,
-    hostNext: (name: string) => `${name} will start the next round, or pick another game.`,
-    backToLobby: 'Back to lobby',
     pickAnother: 'Pick another game',
     turnTitle: 'Your turn',
     /** what to do on your turn, for games that use the default "your turn" line */
@@ -729,8 +772,20 @@ export const copy = {
       connect4: 'Tap a column to drop a disc.',
       sim: 'Tap a line between two dots.',
     } as Partial<Record<GameId, string>>,
-    changeGame: 'Change game',
-    gameChanged: (name: string, game: string) => `${name} switched to ${game}.`,
+    /** suggesting a game, and saying yes to it */
+    suggestAnother: 'Suggest another game',
+    someone: 'Someone',
+    suggests: (name: string, game: string) => `${name} suggests ${game}.`,
+    youSuggested: (game: string) => `You suggested ${game}.`,
+    areYouIn: 'Are you in?',
+    imIn: "I'm in",
+    startNow: 'Start now',
+    waitingOn: (names: readonly string[]) => `Waiting for ${listNames(names)}.`,
+    in: 'In',
+    deciding: 'Deciding',
+    upForAnother: (names: readonly string[]) =>
+      `${listNames(names)} ${names.length === 1 ? 'is' : 'are'} up for another go.`,
+    whatNext: 'What shall we play next?',
     yourTurn: 'Your turn',
     goAgain: 'You go again',
     askTakeBack: 'Ask to take back your move',
@@ -750,12 +805,8 @@ export const copy = {
     watchingRound: "You're watching this one. You'll be in the next.",
     takesTurns: (n: number) => `${n} play at a time. Everyone gets a go.`,
     roomLabel: (code: string) => `Room ${code}`,
-    hostEndedGame: 'The host ended the game.',
     startNewGame: 'Start a new one when ready.',
     backInLobby: 'Back in the lobby.',
-    youAreHost: "You're the host now.",
-    hostLeft: 'The previous host left, so you can start the next game.',
-    hostAway: (name: string) => `${name} is away. Waiting for them to come back.`,
     someAway: "Someone's connection dropped. Their seat is held for two minutes.",
     lost: 'Connection lost',
     lostConnection: "Couldn't reach the room. Check your connection and try again.",

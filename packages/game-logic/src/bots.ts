@@ -9,6 +9,7 @@ import {
   type Seat,
 } from './morris.ts';
 import { closesTriangle, type SimMove, type SimSeat, type SimState } from './sim.ts';
+import { THROWS, type Throw } from './rps.ts';
 import type { TicTacToeMove, TicTacToeState } from './tictactoe.ts';
 import { isError, type Game } from './types.ts';
 import { connect4 } from './connect4.ts';
@@ -25,6 +26,9 @@ import { tictactoe } from './tictactoe.ts';
  * easy mostly plays at random but takes a win it can see.
  * medium looks two moves ahead: it wins when it can and blocks when it must.
  * hard thinks as far as it can in half a second.
+ *
+ * rock paper scissors has nothing to search, so its bot (at the bottom) reads
+ * you instead: what you have thrown and how you answer what it threw.
  */
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
@@ -426,4 +430,132 @@ export function morrisBot(
     return morrisScore(state, me) > 50 ? { type: 'declineDraw' } : { type: 'acceptDraw' };
   }
   return chooseMove(morrisThink, state, me, level, options);
+}
+
+/* rock paper scissors ------------------------------------------------------------------- */
+
+/**
+ * what has been thrown so far, oldest first. the bot is only ever given the
+ * past, so it can't see the throw it is about to meet.
+ */
+export type RpsHistory = { you: readonly Throw[]; bot: readonly Throw[] };
+
+/** what beats each throw */
+const BEATEN_BY: Record<Throw, Throw> = { rock: 'paper', paper: 'scissors', scissors: 'rock' };
+/** what each throw beats */
+const BEATS: Record<Throw, Throw> = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
+
+const anyThrow = (random: () => number): Throw => THROWS[Math.floor(random() * THROWS.length)]!;
+
+/** the throw seen most often in `counts`, or null when there is none or two are level */
+function topOf(counts: Record<Throw, number>): Throw | null {
+  const most = Math.max(counts.rock, counts.paper, counts.scissors);
+  const leaders = THROWS.filter((t) => counts[t] === most);
+  return most > 0 && leaders.length === 1 ? leaders[0]! : null;
+}
+
+function commonest(list: readonly Throw[]): Throw | null {
+  const counts: Record<Throw, number> = { rock: 0, paper: 0, scissors: 0 };
+  for (const t of list) counts[t]++;
+  return topOf(counts);
+}
+
+/** a guess at what you throw next, from the rounds before it. no dice, so it can be replayed. */
+type Reading = (you: readonly Throw[], bot: readonly Throw[]) => Throw | null;
+
+/**
+ * "what came before round i?", as a key. people repeat themselves in context:
+ * after this, they throw that. the key may only use rounds before i.
+ */
+type Context = (you: readonly Throw[], bot: readonly Throw[], i: number) => string | null;
+
+/** what you threw most often right after the same context */
+function afterContext(context: Context): Reading {
+  return (you, bot) => {
+    const now = context(you, bot, you.length);
+    if (now === null) return null;
+    const counts: Record<Throw, number> = { rock: 0, paper: 0, scissors: 0 };
+    for (let i = 1; i < you.length; i++) if (context(you, bot, i) === now) counts[you[i]!]++;
+    return topOf(counts);
+  };
+}
+
+const READINGS: readonly Reading[] = [
+  // you throw what you threw last
+  (you) => you.at(-1) ?? null,
+  // you go round the circle: rock, paper, scissors, rock
+  (you) => (you.length ? BEATEN_BY[you.at(-1)!] : null),
+  // or round the other way
+  (you) => (you.length ? BEATS[you.at(-1)!] : null),
+  // you have a favourite
+  (you) => commonest(you.slice(-20)),
+  // you throw what beats what the bot just threw
+  (_you, bot) => (bot.length ? BEATEN_BY[bot.at(-1)!] : null),
+  // you throw what the bot just threw
+  (_you, bot) => bot.at(-1) ?? null,
+  // after this throw of yours, you tend to throw that
+  afterContext((you, _bot, i) => (i >= 1 ? you[i - 1]! : null)),
+  // after these two, that
+  afterContext((you, _bot, i) => (i >= 2 ? `${you[i - 2]}${you[i - 1]}` : null)),
+  // after this round (your throw and its throw), that: win-stay, lose-shift and the like
+  afterContext((you, bot, i) => (i >= 1 ? `${you[i - 1]}${bot[i - 1]}` : null)),
+];
+
+/** a reading's recent record rises 2/3 for a hit and falls 1/3 for a miss, so luck averages zero */
+const RECORD_KEEPS = 0.9;
+/** how good a reading's record has to be before the bot trusts it: a few hits in a row */
+const TRUSTED = 2;
+/** how many rounds back the bot looks */
+const MEMORY = 60;
+
+/**
+ * what the best-trusted reading of your habits says you will throw next, or
+ * null when nothing has been right often enough to bother. each reading is
+ * scored by playing it back through the rounds so far.
+ */
+function readYou(history: RpsHistory): Throw | null {
+  const you = history.you.slice(-MEMORY);
+  const bot = history.bot.slice(-MEMORY);
+  const records = READINGS.map(() => 0);
+  for (let t = 1; t < you.length; t++) {
+    const before = [you.slice(0, t), bot.slice(0, t)] as const;
+    READINGS.forEach((reading, k) => {
+      const guess = reading(...before);
+      records[k] =
+        records[k]! * RECORD_KEEPS + (guess === null ? 0 : guess === you[t] ? 2 / 3 : -1 / 3);
+    });
+  }
+  let best: Throw | null = null;
+  let bestRecord = TRUSTED;
+  READINGS.forEach((reading, k) => {
+    if (records[k]! <= bestRecord) return;
+    const guess = reading(you, bot);
+    if (guess !== null) {
+      best = guess;
+      bestRecord = records[k]!;
+    }
+  });
+  return best;
+}
+
+/**
+ * what the bot throws, given only what was thrown before.
+ *
+ * easy mostly throws at random, but likes to repeat itself.
+ * medium notices which throw you favour, and often beats it.
+ * hard looks for patterns in what you do, and beats the one that has been
+ * working. against someone throwing truly at random, every level wins a third.
+ */
+export function rpsBot(history: RpsHistory, level: BotLevel, options: BotOptions): Throw {
+  const { random } = options;
+  if (level === 'easy') {
+    const last = history.bot.at(-1);
+    return last && random() < 0.4 ? last : anyThrow(random);
+  }
+  if (level === 'medium') {
+    const favourite = history.you.length >= 4 ? commonest(history.you.slice(-12)) : null;
+    return favourite && random() < 0.6 ? BEATEN_BY[favourite] : anyThrow(random);
+  }
+  const next = readYou(history);
+  return next && random() < 0.85 ? BEATEN_BY[next] : anyThrow(random);
 }

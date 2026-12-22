@@ -32,15 +32,8 @@ export const GAME_OPTIONS: Record<GameId, readonly OptionSpec[]> = {
   sim: [],
   wordsearch: [{ key: 'size', values: [8, 10, 12], initial: 10 }],
   futoshiki: [{ key: 'size', values: [4, 5, 6], initial: 5 }],
-  consequences: [
-    { key: 'lines', values: [5, 7], initial: 7 },
-    { key: 'seconds', values: [60, 90, 120], initial: 90 },
-  ],
-  onestory: [
-    { key: 'words', values: [30, 50, 80], initial: 50 },
-    { key: 'seconds', values: [10, 20, 30], initial: 20 },
-  ],
   wordwheel: [{ key: 'letters', values: [5, 6, 7], initial: 6 }],
+  wordsprint: [],
 };
 
 export function normalizeOptions(game: GameId, raw: unknown): OptionValues {

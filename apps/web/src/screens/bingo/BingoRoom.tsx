@@ -1,6 +1,5 @@
 import { GAME_ACCENT, GOAL, type BingoView } from '@lull/game-logic';
-import type { RoomGameProps } from '../rooms/OnlineFrame';
-import { PillButton } from '../../components/PillButton';
+import { AfterGame, type RoomGameProps } from '../rooms/OnlineFrame';
 import { PlayerRow } from '../../components/PlayerRow';
 import { copy } from '../../copy';
 import { nudge } from '../../lib/nudge';
@@ -18,11 +17,9 @@ export default function BingoRoom({ room, connection, send }: RoomGameProps) {
   const view = match.view as BingoView;
   const { status } = match;
   const me = room.you;
-  const isHost = room.host === me;
 
   const nameOf = (id: string) =>
     id === me ? copy.room.you : (room.seats.find((s) => s.id === id)?.name ?? '');
-  const hostName = room.seats.find((s) => s.id === room.host)?.name ?? '';
   const myTurn = !status.over && status.turn === me;
 
   const seats = seatViews(room, match.players).map((s) => {
@@ -94,18 +91,7 @@ export default function BingoRoom({ room, connection, send }: RoomGameProps) {
 
       <BelowBoard show={status.over ? 'again' : view.called.length > 0 ? 'recent' : null}>
         {status.over ? (
-          isHost ? (
-            <>
-              <PillButton variant="quiet" onClick={() => send({ t: 'start' })}>
-                {copy.play.again}
-              </PillButton>
-              <PillButton variant="ghost" onClick={() => send({ t: 'lobby' })}>
-                {copy.room.backToLobby}
-              </PillButton>
-            </>
-          ) : (
-            <p className="meta">{copy.room.hostNext(hostName)}</p>
-          )
+          <AfterGame room={room} send={send} />
         ) : (
           <p className="meta flex items-center gap-3 font-mono tabular-nums">
             <span className="sr-only">{copy.bingo.recent}</span>

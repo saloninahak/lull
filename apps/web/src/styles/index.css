@@ -225,6 +225,22 @@ dialog.sheet[open] {
   }
 }
 
+/*
+ * a photo sticker (screens/rps). the white die-cut border is part of the picture;
+ * the soft shadow is drawn here, so it follows the shape. the second shadow is
+ * the same picture blurred black. it sits underneath and only shows when a
+ * sticker is lifted, and moving it costs nothing (opacity and transform).
+ */
+@utility sticker {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.2)) drop-shadow(0 5px 8px rgb(0 0 0 / 0.12));
+}
+[data-theme='dark'] .sticker {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.55)) drop-shadow(0 6px 10px rgb(0 0 0 / 0.45));
+}
+@utility sticker-shadow {
+  filter: brightness(0) blur(7px);
+}
+
 /* display serif: tight and warm */
 @utility display {
   font-family: var(--font-serif);
