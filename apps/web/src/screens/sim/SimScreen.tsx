@@ -1,4 +1,5 @@
-import { playerLook, sim, type Player } from '@lull/game-logic';
+import { playerLook, sim, simBot, type Player } from '@lull/game-logic';
+import { OpponentPicker } from '../../components/OpponentPicker';
 import { PillButton } from '../../components/PillButton';
 import { PlayerRow, type SeatView } from '../../components/PlayerRow';
 import { copy } from '../../copy';
@@ -6,9 +7,10 @@ import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
 import { play } from '../../lib/sound';
+import { useComputer } from '../../lib/useComputer';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
-import { StatusLine } from '../game/StatusLine';
+import { MyTurn, StatusLine } from '../game/StatusLine';
 import { SimBoard } from './SimBoard';
 
 /** on one screen the players are a and b. a goes first. */
@@ -24,62 +26,79 @@ const fresh = () => sim.init(PLAYERS);
 export default function SimScreen() {
   const game = usePassAndPlay(sim, fresh);
   const { state, status } = game;
-  useGameSounds(status);
+  const vs = useComputer({
+    game,
+    players: PLAYERS,
+    status: sim.status,
+    think: simBot,
+    fresh,
+    moveSound: 'line',
+  });
+  useGameSounds(status, vs.vsComputer ? vs.you : undefined);
   const again = () => game.restart(fresh());
 
+  const name = (id: string | undefined) => vs.nameOf(id, id ?? '');
   const seats: SeatView[] = PLAYERS.map((p, i) => {
     const n = state.edges.filter((e) => e === i).length;
     return {
       ...p,
+      name: name(p.id),
       ...LOOKS[i]!,
       caption: copy.sim.lines(n),
-      captionLabel: `${p.name}, ${copy.sim.lines(n)}`,
+      captionLabel: `${name(p.id)}, ${copy.sim.lines(n)}`,
     };
   });
 
   return (
-    <GameScreen
-      accent="amber"
-      rules="sim"
-      title={copy.games.sim.title}
-      options={
-        <PillButton variant="ghost" onClick={() => navigate('/new?game=sim')}>
-          {copy.solo.withFriends}
-        </PillButton>
-      }
-      canUndo={game.canUndo}
-      onUndo={game.undo}
-      onAgain={again}
-    >
-      <PlayerRow seats={seats} active={status.turn} winners={status.winner} />
+    <MyTurn.Provider value={vs.yourTurn}>
+      <GameScreen
+        accent="amber"
+        rules="sim"
+        title={copy.games.sim.title}
+        subtitle={vs.vsComputer ? copy.bot.computer : undefined}
+        options={
+          <>
+            <OpponentPicker value={vs.opponent} onChange={vs.setOpponent} />
+            <PillButton variant="ghost" onClick={() => navigate('/new?game=sim')}>
+              {copy.solo.withFriends}
+            </PillButton>
+          </>
+        }
+        canUndo={game.canUndo}
+        onUndo={vs.undo}
+        onAgain={again}
+      >
+        <PlayerRow seats={seats} active={status.turn} winners={status.winner} />
 
-      {status.winner ? (
-        <StatusLine
-          big
-          text={copy.play.wins(status.winner)}
-          sub={copy.sim.closed(PLAYERS[state.loser!]!.name)}
+        {status.winner ? (
+          <StatusLine
+            big
+            text={vs.resultLine(status.winner) ?? copy.play.wins(status.winner.map(name))}
+            sub={copy.sim.closed(name(PLAYERS[state.loser!]!.id))}
+          />
+        ) : (
+          <StatusLine text={vs.turnLine ?? copy.play.turn(name(status.turn))} />
+        )}
+
+        <SimBoard
+          key={game.round}
+          state={state}
+          colors={COLORS}
+          round={game.round}
+          mover={status.over || vs.computerTurn ? null : state.turn}
+          onEdge={(edge, el) => {
+            if (vs.computerTurn) return nudge(el);
+            if (edge < 0 || game.play({ edge })) nudge(el);
+            else play('line');
+          }}
         />
-      ) : (
-        <StatusLine text={copy.play.turn(status.turn ?? '')} />
-      )}
 
-      <SimBoard
-        key={game.round}
-        state={state}
-        colors={COLORS}
-        round={game.round}
-        mover={status.over ? null : state.turn}
-        onEdge={(edge, el) => {
-          if (edge < 0 || game.play({ edge })) nudge(el);
-          else play('line');
-        }}
-      />
-
-      <BelowBoard show={status.over ? 'again' : null}>
-        <PillButton variant="quiet" onClick={again}>
-          {copy.play.again}
-        </PillButton>
-      </BelowBoard>
-    </GameScreen>
+        <BelowBoard show={status.over ? 'again' : null}>
+          <PillButton variant="quiet" onClick={again}>
+            {copy.play.again}
+          </PillButton>
+        </BelowBoard>
+      </GameScreen>
+    </MyTurn.Provider>
   );
 }

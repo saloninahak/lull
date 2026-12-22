@@ -765,6 +765,18 @@ export const copy = {
     fullHint: 'Wait for someone to leave, then try again.',
   },
 
+  /** playing the computer, on the two-player games */
+  bot: {
+    opponent: 'Opponent',
+    friend: 'Friend',
+    computer: 'Bot',
+    level: 'Level',
+    levels: { easy: 'Easy', medium: 'Medium', hard: 'Hard' },
+    name: 'Bot',
+    thinking: 'The bot is thinking...',
+    wins: 'The bot wins',
+  },
+
   errors: {
     generic: 'That did not work. Try again.',
   },

@@ -22,6 +22,7 @@ export * from './consequences.ts';
 export * from './onestory.ts';
 export * from './wheelwords.ts';
 export * from './wordwheel.ts';
+export * from './bots.ts';
 export * from './room.ts';
 export * from './protocol.ts';
 

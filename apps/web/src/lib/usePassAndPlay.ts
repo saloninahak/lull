@@ -40,12 +40,28 @@ export function usePassAndPlay<S, M>(game: Pick<Game<S, M>, 'apply' | 'status'>,
     [game, commit],
   );
 
-  const undo = useCallback(() => {
-    const t = latest.current;
-    const previous = t.past[t.past.length - 1];
-    if (previous === undefined) return;
-    commit({ ...t, past: t.past.slice(0, -1), present: previous });
-  }, [commit]);
+  /**
+   * step back once. with `until`, keep stepping back until it holds (or there's
+   * nothing left): against the computer, undo goes back to your own last move.
+   */
+  const undo = useCallback(
+    (stop?: unknown) => {
+      // the dock passes its click event straight through. only a function counts.
+      const until = typeof stop === 'function' ? (stop as (state: S) => boolean) : undefined;
+      const t = latest.current;
+      let past = t.past;
+      let present = t.present;
+      do {
+        const previous = past[past.length - 1];
+        if (previous === undefined) break;
+        present = previous;
+        past = past.slice(0, -1);
+      } while (until && !until(present) && past.length > 0);
+      if (present === t.present) return;
+      commit({ ...t, past, present });
+    },
+    [commit],
+  );
 
   /** a fresh game. `round` changes so boards can redraw from scratch. */
   const restart = useCallback(
