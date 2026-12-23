@@ -7,6 +7,7 @@ import {
 } from '@lull/game-logic';
 import { PillButton } from '../../components/PillButton';
 import { copy } from '../../copy';
+import { useGameSounds } from '../../lib/gameSounds';
 import { navigate } from '../../lib/router';
 import { randomSeed, YOU } from '../../lib/solo';
 import { nextSprintPuzzle, useWordList } from '../../lib/sprintWords';
@@ -27,6 +28,7 @@ export default function WordSprintScreen() {
   const mine = view.mine ?? [];
   const found = view.found[YOU.id] === true;
   const ready = words.state === 'ready';
+  useGameSounds(game.status, YOU.id);
 
   const again = () => game.restart(fresh());
 

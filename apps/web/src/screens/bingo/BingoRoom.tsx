@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { GAME_ACCENT, GOAL, type BingoView } from '@lull/game-logic';
 import { AfterGame, type RoomGameProps } from '../rooms/OnlineFrame';
 import { PlayerRow } from '../../components/PlayerRow';
 import { copy } from '../../copy';
+import { slap } from '../../lib/motion';
 import { nudge } from '../../lib/nudge';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
 import { StatusLine } from '../game/StatusLine';
@@ -82,6 +84,7 @@ export default function BingoRoom({ room, connection, send }: RoomGameProps) {
           lines={view.myLines}
           newLines={view.last?.myNewLines ?? []}
           lastNumber={view.last?.number ?? null}
+          round={match.round}
           interactive={myTurn}
           onNumber={onNumber}
         />
@@ -95,14 +98,25 @@ export default function BingoRoom({ room, connection, send }: RoomGameProps) {
         ) : (
           <p className="meta flex items-center gap-3 font-mono tabular-nums">
             <span className="sr-only">{copy.bingo.recent}</span>
-            {view.called
-              .slice(-5)
-              .reverse()
-              .map((n, i) => (
-                <span key={n} className={i === 0 ? 'text-ink' : undefined}>
-                  {n}
-                </span>
-              ))}
+            {/* the newest pops in at the front, and the rest move along to make room */}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {view.called
+                .slice(-5)
+                .reverse()
+                .map((n, i) => (
+                  <motion.span
+                    key={n}
+                    layout
+                    initial={{ opacity: 0, scale: 1.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                    transition={{ ...slap, opacity: { duration: 0.12 } }}
+                    className={i === 0 ? 'inline-block text-ink' : 'inline-block'}
+                  >
+                    {n}
+                  </motion.span>
+                ))}
+            </AnimatePresence>
           </p>
         )}
       </BelowBoard>

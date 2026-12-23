@@ -146,6 +146,7 @@ export const copy = {
   ],
 
   changelog: [
+    'Every game plays a little more, like rock paper scissors: pieces land like stickers, lines are drawn in pencil, and a win hops and catches the light.',
     'Rock paper scissors against the bot, at three levels. The hands, the rock, the paper and the scissors are real photos now, stuck on like stickers.',
     'Word sprint scores a guess by how close it is in meaning. A word it does not know is turned down, and costs nothing.',
     'Consequences and One-word story are gone.',
@@ -168,7 +169,7 @@ export const copy = {
     'Bingo is notebook bingo now.',
     'The first four: Tic tac toe, Squares, Morris and Bingo.',
   ],
-  changelogDate: '22 Dec 2026',
+  changelogDate: '23 Dec 2026',
 
   /** the rules, a few short lines per game */
   rules: {
@@ -329,6 +330,8 @@ export const copy = {
     sizes: { classic: '3×3', five: '5×5' },
     cell: (row: number, col: number, mark: string | null) =>
       `Row ${row + 1}, column ${col + 1}, ${mark ?? 'empty'}`,
+    catsGame: "Cat's game. Fair enough.",
+    wins: (name: string, n: number) => `${name}, ${n} ${n === 1 ? 'win' : 'wins'}`,
   },
 
   dots: {

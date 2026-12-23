@@ -48,6 +48,14 @@
   /* the one accent of the current screen. neutral until a screen picks one. */
   --accent: var(--text);
 
+  /*
+   * stickers drawn in code: board pieces and tiles. like the rps photos, each has a
+   * white die-cut border, a hairline just outside it, and a soft shadow.
+   */
+  --sticker-edge: #ffffff;
+  --sticker-rim: rgba(0, 0, 0, 0.13);
+  --sticker-shadow: rgba(0, 0, 0, 0.2);
+
   /* motion */
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -74,6 +82,11 @@
 
   --graphite: #c9c9cd;
   --stone: #8f8a85;
+
+  /* the border stays white, like the photos, a touch softer on a dark page */
+  --sticker-edge: #ececef;
+  --sticker-rim: rgba(0, 0, 0, 0.6);
+  --sticker-shadow: rgba(0, 0, 0, 0.62);
 
   --on-blue: #0a0a0a;
   --on-amber: #0a0a0a;
@@ -239,6 +252,34 @@ dialog.sheet[open] {
 }
 @utility sticker-shadow {
   filter: brightness(0) blur(7px);
+}
+
+/*
+ * the same sticker, made of css, for a tile: the big letter in word chain, the called
+ * number in bingo, the word cards in pictionary. the white border and the hairline are
+ * rings outside the box, so a tile keeps its size.
+ */
+@utility tile {
+  background-color: var(--surface);
+  box-shadow:
+    0 0 0 3px var(--sticker-edge),
+    0 0 0 3.75px var(--sticker-rim),
+    0 3px 5px 2px rgb(0 0 0 / 0.07),
+    0 10px 22px 2px rgb(0 0 0 / 0.07);
+}
+[data-theme='dark'] .tile {
+  box-shadow:
+    0 0 0 3px var(--sticker-edge),
+    0 0 0 3.75px var(--sticker-rim),
+    0 3px 6px 2px rgb(0 0 0 / 0.5),
+    0 10px 24px 2px rgb(0 0 0 / 0.45);
+}
+
+/* a piece held over the board, waiting to be put down: it bobs, like the rps fist breathing */
+@keyframes bob {
+  50% {
+    transform: translateY(-7%);
+  }
 }
 
 /* display serif: tight and warm */

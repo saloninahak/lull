@@ -75,6 +75,7 @@ export default function HangmanRoom(props: RoomGameProps) {
       }
       caption={(id) => String(scoreOf(id))}
       captionLabel={(id, name) => copy.room.score(name, scoreOf(id))}
+      score={(id) => scoreOf(id)}
     >
       <div className="flex w-full max-w-[620px] flex-col items-center">
         {view.phase === 'pick' ? (
@@ -116,6 +117,7 @@ export default function HangmanRoom(props: RoomGameProps) {
             mask={view.mask}
             guessed={view.guessed}
             canGuess={isGuesser}
+            round={`${room.match!.round}:${view.round}`}
             onGuess={guess}
           />
         ) : null}

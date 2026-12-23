@@ -6,7 +6,6 @@ import { copy } from '../../copy';
 import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
-import { play } from '../../lib/sound';
 import { useComputer } from '../../lib/useComputer';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
@@ -33,6 +32,8 @@ export default function Connect4Screen() {
     status: connect4.status,
     think: connect4Bot,
     fresh,
+    // the board ticks as each disc lands
+    moveSound: null,
   });
   useGameSounds(status, vs.vsComputer ? vs.you : undefined);
 
@@ -81,8 +82,8 @@ export default function Connect4Screen() {
           <StatusLine text={vs.turnLine ?? copy.play.turn(name(status.turn))} />
         )}
 
+        {/* the same board from game to game: starting again tips the discs out of the bottom */}
         <Connect4Board
-          key={game.round}
           state={state}
           colors={COLORS}
           ghost={activeSeat}
@@ -91,7 +92,6 @@ export default function Connect4Screen() {
               return nudge(el);
             }
             if (game.play({ col })) nudge(el);
-            else play('tick');
           }}
         />
 

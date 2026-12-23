@@ -6,16 +6,17 @@ import {
   type Player,
   type TicTacToeVariant,
 } from '@lull/game-logic';
+import { CatDoodle } from '../../components/doodles';
 import { OpponentPicker } from '../../components/OpponentPicker';
 import { PillButton } from '../../components/PillButton';
 import { PlayerRow, type SeatView } from '../../components/PlayerRow';
 import { Segmented } from '../../components/Segmented';
+import { Tally } from '../../components/Tally';
 import { copy } from '../../copy';
 import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
-import { play } from '../../lib/sound';
-import { useComputer } from '../../lib/useComputer';
+import { useComputer, type Opponent } from '../../lib/useComputer';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
 import { MyTurn, StatusLine } from '../game/StatusLine';
@@ -44,19 +45,32 @@ export default function TicTacToeScreen() {
     status: tictactoe.status,
     think: tictactoeBot,
     fresh: () => fresh(variant),
+    // the board draws and sounds each mark itself
+    moveSound: null,
   });
   useGameSounds(status, vs.vsComputer ? vs.you : undefined);
+
+  // who took each game, kept as tally marks while this screen is open. a new opponent or a
+  // new board is a new series. undoing a win takes its mark back.
+  const [taken, setTaken] = useState<Record<number, string | null>>({});
+  const winner = status.winner?.[0] ?? null;
+  if ((taken[game.round] ?? null) !== winner) setTaken({ ...taken, [game.round]: winner });
+  const winsOf = (id: string) => Object.values(taken).filter((w) => w === id).length;
 
   const again = () => game.restart(fresh(variant));
   const changeVariant = (v: TicTacToeVariant) => {
     setVariant(v);
+    setTaken({});
     game.restart(fresh(v));
+  };
+  const changeOpponent = (next: Opponent) => {
+    vs.setOpponent(next);
+    setTaken({});
   };
 
   const onCell = (cell: number, el: HTMLElement) => {
-    if (status.over || vs.computerTurn) return nudge(el);
-    if (game.play({ cell })) nudge(el);
-    else play('tick');
+    // a taken square, a finished game or the bot's turn: a quiet nudge. the board does the drawing.
+    if (status.over || vs.computerTurn || game.play({ cell })) nudge(el);
   };
 
   const name = (id: string | undefined) =>
@@ -65,6 +79,8 @@ export default function TicTacToeScreen() {
     ...p,
     name: name(p.id),
     ...playerLook('tictactoe', i),
+    caption: <Tally count={winsOf(p.id)} />,
+    captionLabel: copy.tictactoe.wins(name(p.id), winsOf(p.id)),
   }));
 
   return (
@@ -76,7 +92,7 @@ export default function TicTacToeScreen() {
         subtitle={vs.vsComputer ? copy.bot.computer : undefined}
         options={
           <>
-            <OpponentPicker value={vs.opponent} onChange={vs.setOpponent} />
+            <OpponentPicker value={vs.opponent} onChange={changeOpponent} />
             <Segmented
               label={copy.tictactoe.size}
               options={VARIANTS}
@@ -101,7 +117,12 @@ export default function TicTacToeScreen() {
             sub={copy.play.goodGame}
           />
         ) : status.draw ? (
-          <StatusLine big text={copy.play.draw} sub={copy.play.fairEnough} />
+          <StatusLine
+            big
+            text={copy.play.draw}
+            sub={copy.tictactoe.catsGame}
+            doodle={<CatDoodle />}
+          />
         ) : (
           <StatusLine text={vs.turnLine ?? copy.play.turn(name(status.turn))} />
         )}

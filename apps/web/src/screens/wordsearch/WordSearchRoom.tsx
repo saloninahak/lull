@@ -20,6 +20,8 @@ export default function WordSearchRoom(props: RoomGameProps) {
       line={playing ? copy.wordsearch.race : copy.room.watchingRound}
       caption={(id) => `${view.progress[id] ?? 0}/${total}`}
       captionLabel={(id, name) => copy.wordsearch.progress(name, view.progress[id] ?? 0, total)}
+      // each find pops a +1 on that player's caption
+      score={(id) => view.progress[id] ?? 0}
     >
       <WordSearchBoard
         size={view.size}

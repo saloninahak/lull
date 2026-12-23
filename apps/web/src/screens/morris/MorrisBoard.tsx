@@ -1,15 +1,20 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'motion/react';
 import { MILLS, POINTS, type MorrisState, type PlayerColor } from '@lull/game-logic';
+import { Disc, PieceGlint, StickerShadow, useSvgId } from '../../components/pieces';
 import { copy } from '../../copy';
-import { drawIn, settle, stroke } from '../../lib/motion';
+import { breathe, drawIn, flick, HOP, hopTiming, settle, slap, stroke } from '../../lib/motion';
+import { penLine, seeded, seedOf } from '../../lib/pencil';
 import { isKeyboardFocus, useRoving } from '../../lib/roving';
+import { play } from '../../lib/sound';
 
 /** spacing of the 7x7 grid the 24 points sit on, in board units */
 const G = 50;
 const W = 6 * G + 60;
 /** units per css pixel at a typical phone size, to keep strokes even */
 const k = W / 340;
+/** a piece: the sticker, its white border included */
+const PIECE = 16 * k;
 
 const at = (p: number) => {
   const [x, y] = POINTS[p]!;
@@ -22,13 +27,32 @@ const spotName = (p: number) => {
   return `${'abcdefg'[x]}${7 - y}`;
 };
 
-const BOARD_PATH = [
-  `M 0 0 H ${6 * G} V ${6 * G} H 0 Z`,
-  `M ${G} ${G} H ${5 * G} V ${5 * G} H ${G} Z`,
-  `M ${2 * G} ${2 * G} H ${4 * G} V ${4 * G} H ${2 * G} Z`,
-  `M ${3 * G} 0 V ${2 * G} M ${3 * G} ${4 * G} V ${6 * G}`,
-  `M 0 ${3 * G} H ${2 * G} M ${4 * G} ${3 * G} H ${6 * G}`,
-];
+/**
+ * the board in the order a hand draws it: the three squares from the outside in, one
+ * side at a time, then the four lines that join them at the middles. each is a pencil
+ * stroke, a touch off where it was aimed, the same on every screen.
+ */
+const BOARD: string[] = (() => {
+  const rand = seeded(seedOf('morris:board'));
+  const opts = { shake: 1.1, bow: 2.2, reach: 1.6 };
+  const out: string[] = [];
+  for (const ring of [0, 1, 2]) {
+    const a = ring * G;
+    const b = (6 - ring) * G;
+    const corners: Array<readonly [number, number]> = [
+      [a, a],
+      [b, a],
+      [b, b],
+      [a, b],
+    ];
+    corners.forEach((from, i) => out.push(penLine(rand, from, corners[(i + 1) % 4]!, opts)));
+  }
+  out.push(penLine(rand, [3 * G, 0], [3 * G, 2 * G], opts));
+  out.push(penLine(rand, [3 * G, 4 * G], [3 * G, 6 * G], opts));
+  out.push(penLine(rand, [0, 3 * G], [2 * G, 3 * G], opts));
+  out.push(penLine(rand, [4 * G, 3 * G], [6 * G, 3 * G], opts));
+  return out;
+})();
 
 type Seat = { name: string; color: PlayerColor };
 
@@ -46,18 +70,51 @@ type BoardProps = {
 
 const roving = POINTS.map(([x, y]) => [x, y] as const);
 
-/** how a piece leaves: instantly when it slid away, softly when removed */
+/**
+ * how a piece leaves: instantly when it slid away (it is already on its new point),
+ * and peeled off when it is taken: it lifts and turns, then shrinks away.
+ */
 const pieceVariants: Variants = {
   gone: (how: 'moved' | 'removed') =>
     how === 'moved'
       ? { opacity: 0, transition: { duration: 0 } }
-      : { opacity: 0, scale: 0.4, transition: { duration: 0.26, ease: 'easeOut' } },
+      : {
+          opacity: [1, 1, 0],
+          scale: [1, 1.22, 0.4],
+          rotate: [0, 12, 18],
+          y: [0, -7 * k, -4 * k],
+          transition: { duration: 0.42, times: [0, 0.4, 1], ease: 'easeOut' },
+        },
 };
 
+/** a mill, in seconds from the move that made it: the line is drawn, then its pieces hop */
+const MILL_LINE_AT = 0.2;
+const MILL_HOP_AT = 0.45;
+/** the end: the winner's pieces hop across the board */
+const WIN_HOP_AT = 0.5;
+
 /**
- * three squares joined at the middles, thin lines and small points
- * (readme 7.4). pieces drop and settle, mills pulse once and a thin line
- * glows between them, removed pieces fade and shrink.
+ * the pencil: a wooden tick for a piece put down or slid along, a chime for a mill, and a
+ * soft rub as a piece is taken off. the board makes them, so a room hears the other player.
+ */
+function useBoardSounds(state: MorrisState) {
+  const before = useRef(state.last);
+  useEffect(() => {
+    const prev = before.current;
+    before.current = state.last;
+    const last = state.last;
+    if (!last || last === prev) return;
+    if (last.kind === 'remove') return play('erase');
+    play(last.mills.length > 0 ? 'chime' : 'tick');
+  }, [state.last]);
+}
+
+/**
+ * three squares joined at the middles, drawn in pencil (readme 7.4). pieces are stickers:
+ * they slap down when placed, lift and set down again when they move, and are peeled off
+ * when taken. the piece you pick up stays lifted and breathes, the points it can go to
+ * breathe too, and a piece you may take has a ring that does. a mill is drawn through
+ * in its player's color and its three pieces hop and catch the light.
  */
 export function MorrisBoard({
   state,
@@ -71,14 +128,27 @@ export function MorrisBoard({
   onCancel,
 }: BoardProps) {
   const reduce = useReducedMotion();
+  const shadow = useSvgId('morris-shadow');
   const { onKeyDown, itemProps } = useRoving(roving);
   const [focused, setFocused] = useState<number | null>(null);
+  useBoardSounds(state);
 
   const last = state.last;
-  const newMillPoints = new Set(last && last.kind !== 'remove' ? last.mills.flat() : []);
-  const newMillKeys = new Set(
-    last && last.kind !== 'remove' ? last.mills.map((m) => `${m.join('-')}:${last.seat}`) : [],
-  );
+  // only what the latest move did animates. a board joined mid-game, or stepped back by an
+  // undo, just sits.
+  const [seen, setSeen] = useState(last);
+  const [fresh, setFresh] = useState(false);
+  if (seen !== last) {
+    setSeen(last);
+    setFresh(last !== null);
+  }
+  const live = fresh ? last : null;
+
+  const newMills = live && live.kind !== 'remove' ? live.mills : [];
+  const newMillKeys = new Set(newMills.map((m) => `${m.join('-')}:${live!.seat}`));
+  // a piece in a new mill: when it hops, in turn along the mill
+  const millHop = new Map<number, number>();
+  newMills.forEach((m) => m.forEach((p, i) => millHop.set(p, MILL_HOP_AT + i * 0.07)));
 
   // every mill standing right now gets a faint line; a new one draws in
   const standing = useMemo(
@@ -92,6 +162,22 @@ export function MorrisBoard({
       }),
     [state.board],
   );
+  const millPaths = useMemo(
+    () =>
+      new Map(
+        standing.map(({ key, mill }) => {
+          const [x1, y1] = at(mill[0]);
+          const [x2, y2] = at(mill[2]);
+          const opts = { shake: 1, bow: 2.4, reach: 3 };
+          return [key, penLine(seeded(seedOf(`morris:mill:${key}`)), [x1, y1], [x2, y2], opts)];
+        }),
+      ),
+    [standing],
+  );
+
+  // the end: whoever is left with pieces on the board wins, and theirs hop in a wave
+  const winning =
+    state.winner === null ? [] : state.board.flatMap((o, p) => (o === state.winner ? [p] : []));
 
   const exitHow = last?.kind === 'move' ? 'moved' : 'removed';
 
@@ -110,34 +196,36 @@ export function MorrisBoard({
       role="group"
       aria-label={copy.play.board}
     >
-      <g key={round} aria-hidden="true" fill="none" className="stroke-faint" strokeWidth={1.3 * k}>
-        {BOARD_PATH.map((d, i) => (
-          <motion.path
-            key={d}
-            d={d}
-            strokeLinejoin="round"
-            {...drawIn(reduce, stroke(0.45, i * 0.05))}
-          />
+      <StickerShadow id={shadow} unit={k} />
+
+      <g
+        key={round}
+        aria-hidden="true"
+        fill="none"
+        className="stroke-faint"
+        strokeWidth={1.4 * k}
+        strokeLinecap="round"
+      >
+        {BOARD.map((d, i) => (
+          <motion.path key={d} d={d} {...drawIn(reduce, stroke(0.16, i * 0.04))} />
         ))}
       </g>
 
-      {/* standing mills */}
+      {/* standing mills, drawn through in pencil */}
       <g aria-hidden="true" fill="none" strokeLinecap="round">
-        {standing.map(({ key, mill, owner }) => {
-          const [x1, y1] = at(mill[0]);
-          const [x2, y2] = at(mill[2]);
-          const fresh = newMillKeys.has(key);
+        {standing.map(({ key, owner }) => {
+          const isNew = newMillKeys.has(key);
           return (
             <motion.path
               key={`${round}-${key}`}
-              d={`M ${x1} ${y1} L ${x2} ${y2}`}
+              d={millPaths.get(key)}
               stroke={`var(--${seats[owner].color})`}
-              strokeWidth={2.4 * k}
-              initial={fresh ? (reduce ? { opacity: 0 } : { pathLength: 0, opacity: 0 }) : false}
-              animate={{ pathLength: 1, opacity: fresh ? [0, 0.85, 0.4] : 0.4 }}
+              strokeWidth={2.6 * k}
+              initial={isNew ? (reduce ? { opacity: 0 } : { pathLength: 0, opacity: 0 }) : false}
+              animate={{ pathLength: 1, opacity: isNew ? [0, 0.9, 0.45] : 0.45 }}
               transition={{
-                pathLength: { duration: 0.32, delay: 0.18, ease: [0.33, 0, 0.2, 1] },
-                opacity: { duration: 0.6, delay: 0.18, times: [0, 0.45, 1] },
+                pathLength: flick(0.36, MILL_LINE_AT),
+                opacity: { duration: 0.7, delay: MILL_LINE_AT, times: [0, 0.4, 1] },
               }}
             />
           );
@@ -152,23 +240,22 @@ export function MorrisBoard({
         })}
       </g>
 
-      {/* where the selected piece may go */}
+      {/* where the selected piece may go: soft dots that breathe, inviting the tap */}
       <g aria-hidden="true" className="pointer-events-none">
         <AnimatePresence>
           {[...targets].map((p) => {
             const [x, y] = at(p);
             return (
-              <motion.circle
-                key={p}
-                cx={x}
-                cy={y}
-                r={7 * k}
-                fill="var(--accent)"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 0.4 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.18 }}
-              />
+              <g key={p} transform={`translate(${x} ${y})`}>
+                <motion.circle
+                  r={7 * k}
+                  fill="var(--accent)"
+                  initial={{ opacity: 0, scale: 0.4 }}
+                  animate={{ opacity: 0.4, scale: reduce ? 1 : [1, 1.18, 1] }}
+                  exit={{ opacity: 0, transition: { duration: 0.14 } }}
+                  transition={{ opacity: { duration: 0.18 }, scale: breathe }}
+                />
+              </g>
             );
           })}
         </AnimatePresence>
@@ -180,34 +267,29 @@ export function MorrisBoard({
           {state.board.map((owner, p) => {
             if (owner === null) return null;
             const [x, y] = at(p);
-            const placed = last?.kind === 'place' && last.to === p;
-            const moved = last?.kind === 'move' && last.to === p;
-            const from = moved ? at(last.from) : null;
-            const pulse = newMillPoints.has(p);
+            const placed = live?.kind === 'place' && live.to === p;
+            const moved = live?.kind === 'move' && live.to === p;
+            const from = moved ? at(live.from) : null;
+            const wave = winning.indexOf(p);
+            const hopAt = wave >= 0 ? WIN_HOP_AT + wave * 0.07 : (millHop.get(p) ?? null);
             return (
               <g key={`${round}-${p}`} transform={`translate(${x} ${y})`}>
                 <motion.g
                   custom={exitHow}
                   variants={pieceVariants}
                   exit="gone"
-                  initial={
-                    placed
-                      ? { scale: 1.3, opacity: 0, y: -6 * k }
-                      : from
-                        ? { x: from[0] - x, y: from[1] - y }
-                        : false
-                  }
-                  animate={{ opacity: 1, x: 0, y: 0, scale: pulse ? [null, 1.16, 1] : 1 }}
-                  transition={{
-                    ...settle,
-                    opacity: { duration: 0.16 },
-                    scale: pulse
-                      ? { duration: 0.46, delay: 0.16, times: [0, 0.4, 1], ease: 'easeInOut' }
-                      : settle,
-                  }}
                   style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
                 >
-                  <Piece color={seats[owner].color} hollow={owner === 1} />
+                  <PieceAt
+                    color={seats[owner].color}
+                    hollow={owner === 1}
+                    placed={placed}
+                    from={from ? [from[0] - x, from[1] - y] : null}
+                    lifted={selected === p}
+                    hopAt={hopAt}
+                    glint={millHop.has(p) || (wave >= 0 && wave < 9)}
+                    shadow={shadow}
+                  />
                 </motion.g>
               </g>
             );
@@ -218,13 +300,25 @@ export function MorrisBoard({
       {/* rings: selected, removable, keyboard focus */}
       <g aria-hidden="true" fill="none" className="pointer-events-none">
         {selected !== null ? (
-          <Ring p={selected} r={21 * k} className="stroke-ink" opacity={0.45} width={1.5 * k} />
+          <Ring p={selected} r={22 * k} className="stroke-ink" opacity={0.45} width={1.5 * k} />
         ) : null}
-        {[...removable].map((p) => (
-          <Ring key={p} p={p} r={21 * k} stroke="var(--accent)" opacity={0.7} width={1.5 * k} />
-        ))}
+        {[...removable].map((p) => {
+          const [x, y] = at(p);
+          return (
+            <g key={p} transform={`translate(${x} ${y})`}>
+              <motion.circle
+                r={22 * k}
+                stroke="var(--accent)"
+                strokeWidth={1.6 * k}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.75, scale: reduce ? 1 : [1, 1.1, 1] }}
+                transition={{ opacity: { duration: 0.2 }, scale: breathe }}
+              />
+            </g>
+          );
+        })}
         {focused !== null ? (
-          <Ring p={focused} r={25 * k} stroke="var(--accent)" opacity={1} width={2 * k} />
+          <Ring p={focused} r={26 * k} stroke="var(--accent)" opacity={1} width={2 * k} />
         ) : null}
       </g>
 
@@ -274,13 +368,51 @@ export function MorrisBoard({
   );
 }
 
-/** a piece. the second player's has a small hollow center, so color is not the only signal. */
-function Piece({ color, hollow }: { color: PlayerColor; hollow: boolean }) {
+type PieceProps = {
+  color: PlayerColor;
+  /** the second player's has a hollow center, so color is not the only signal */
+  hollow: boolean;
+  /** just put down: it slaps on from a little above */
+  placed: boolean;
+  /** just slid here: where it came from, relative to here */
+  from: readonly [number, number] | null;
+  /** picked up, waiting to be moved */
+  lifted: boolean;
+  /** in a new mill or the winner's wave: when to hop */
+  hopAt: number | null;
+  glint: boolean;
+  shadow: string;
+};
+
+const REST = { scale: 1, y: 0 };
+const HELD = { scale: [1.14, 1.2, 1.14], y: -3 * k };
+
+/** one piece on its point: put down, slid along, held, hopping */
+function PieceAt({ color, hollow, placed, from, lifted, hopAt, glint, shadow }: PieceProps) {
+  // decided as the piece arrives, so a later render never sets it moving again
+  const [arrive] = useState(() =>
+    placed
+      ? { initial: { opacity: 0, scale: 1.35, y: -9 * k }, scale: 1 }
+      : from
+        ? { initial: { x: from[0], y: from[1], scale: 1.16 }, scale: 1 }
+        : null,
+  );
   return (
-    <>
-      <circle r={15 * k} fill={`var(--${color})`} />
-      {hollow ? <circle r={5 * k} fill="var(--bg)" /> : null}
-    </>
+    <motion.g
+      initial={arrive ? arrive.initial : false}
+      animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      transition={{ ...slap, opacity: { duration: 0.12 } }}
+    >
+      <motion.g
+        animate={hopAt !== null ? HOP : lifted ? HELD : REST}
+        transition={hopAt !== null ? hopTiming(0, hopAt) : lifted ? breathe : settle}
+      >
+        <Disc r={PIECE} color={`var(--${color})`} hollow={hollow} shadow={shadow} />
+        {glint && hopAt !== null ? (
+          <PieceGlint clip={<circle r={PIECE} />} size={PIECE} delay={hopAt + 0.1} />
+        ) : null}
+      </motion.g>
+    </motion.g>
   );
 }
 

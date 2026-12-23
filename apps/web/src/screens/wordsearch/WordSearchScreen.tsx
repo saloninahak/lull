@@ -10,6 +10,7 @@ import {
 import { PillButton } from '../../components/PillButton';
 import { Segmented } from '../../components/Segmented';
 import { copy } from '../../copy';
+import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
 import { randomSeed, YOU } from '../../lib/solo';
@@ -34,6 +35,8 @@ export default function WordSearchScreen() {
   const view = wordsearch.view!(game.state, YOU.id) as WordSearchView;
   const found = view.found ?? [];
   const solved = game.status.over;
+  // the board chimes for each word; the win is the screen's
+  useGameSounds(game.status);
 
   const again = (s = size) => {
     setHintCell(null);

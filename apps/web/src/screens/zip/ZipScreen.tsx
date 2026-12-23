@@ -14,6 +14,7 @@ import {
 import { PillButton } from '../../components/PillButton';
 import { Segmented } from '../../components/Segmented';
 import { copy } from '../../copy';
+import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
 import { randomSeed, YOU } from '../../lib/solo';
@@ -49,6 +50,8 @@ export default function ZipScreen() {
   const [hints, setHints] = useState(0);
   const [pulledBack, setPulledBack] = useState(false);
   const solved = game.status.over;
+  // the board ticks for each number; the win is the screen's
+  useGameSounds(game.status);
   const solution = useMemo(
     () => randomFullPath(game.state.z.size, game.state.seed),
     [game.state.z.size, game.state.seed],

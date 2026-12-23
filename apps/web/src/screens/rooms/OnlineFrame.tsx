@@ -1,9 +1,11 @@
 import { useContext, useEffect, type ReactNode } from 'react';
+import { motion } from 'motion/react';
 import { GAME_ACCENT, TAKEBACK_GAMES, type RoomView, type Status } from '@lull/game-logic';
 import { PillButton } from '../../components/PillButton';
 import { PlayerRow, type SeatView } from '../../components/PlayerRow';
 import { copy } from '../../copy';
 import { useGameSounds } from '../../lib/gameSounds';
+import { slap } from '../../lib/motion';
 import { useSecondsLeft, type Connection, type Refusal, type Send } from '../../lib/rooms';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
 import { MyTurn, StatusLine, TurnText } from '../game/StatusLine';
@@ -21,7 +23,7 @@ export type RoomGameProps = {
 
 /**
  * one line with a quiet clock beside it: "your turn  12". the seconds are
- * mono and muted, and turn to ink for the last five.
+ * mono and muted, and for the last five they turn to ink and pop on each tick.
  */
 export function ClockLine({
   text,
@@ -43,14 +45,18 @@ export function ClockLine({
         <TurnText mine={mine}>{text}</TurnText>
       </span>
       {left !== null ? (
-        <span
+        <motion.span
+          key={left <= 5 ? left : 'calm'}
           aria-label={copy.room.secondsLeft(left)}
-          className={`font-mono text-[18px] font-medium tabular-nums transition-colors duration-200 ${
+          initial={left <= 5 ? { scale: 1.45 } : false}
+          animate={{ scale: 1 }}
+          transition={slap}
+          className={`inline-block font-mono text-[18px] font-medium tabular-nums transition-colors duration-200 ${
             left <= 5 ? 'text-ink' : 'text-muted'
           }`}
         >
           {left}
-        </span>
+        </motion.span>
       ) : null}
     </div>
   );
@@ -60,6 +66,8 @@ type FrameProps = RoomGameProps & {
   /** small mono line under each player's dot */
   caption?: (id: string) => ReactNode;
   captionLabel?: (id: string, name: string) => string;
+  /** each player's running score, so a point pops on their caption as it lands */
+  score?: (id: string) => number;
   /** the line while playing. defaults to "your turn" / "ana is thinking" */
   line?: ReactNode;
   /** something quiet under the board while playing (recent calls, a clock) */
@@ -74,6 +82,8 @@ type FrameProps = RoomGameProps & {
    * "again?") while the board plays out its own reveal, e.g. the rps shake
    */
   hold?: boolean;
+  /** how a draw ends in this game: its own line under "A draw.", and a small drawing beside it */
+  drawn?: { sub?: string; doodle?: ReactNode };
   children: ReactNode;
 };
 
@@ -93,6 +103,7 @@ export function OnlineFrame({
   send,
   caption,
   captionLabel,
+  score,
   line,
   below,
   undo,
@@ -108,6 +119,7 @@ export function OnlineFrame({
     ...s,
     caption: caption ? caption(s.id) : undefined,
     captionLabel: captionLabel ? captionLabel(s.id, s.name) : undefined,
+    score: score ? score(s.id) : undefined,
   }));
 
   const winners = status.winner ?? [];

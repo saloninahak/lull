@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
+import { motion } from 'motion/react';
 import { CANVAS, type Stroke, type StrokeWidth } from '@lull/game-logic';
 import { copy } from '../../copy';
 import { cx } from '../../lib/cx';
+import { slap } from '../../lib/motion';
+import { seeded, seedOf } from '../../lib/pencil';
 
 /** a piece of a line goes out this often while drawing */
 const FLUSH_MS = 90;
@@ -28,6 +38,36 @@ type CanvasProps = {
   /** shown over the paper, e.g. the word choices */
   children?: ReactNode;
 };
+
+/**
+ * the page's dots, sixteen across, so they sit in the same place under the drawing on
+ * every screen. they lie over the ink: on ink they don't show, and the eraser, which
+ * paints in the paper's color, never rubs them out.
+ */
+const DOTS: CSSProperties = {
+  backgroundImage: 'radial-gradient(circle at center, var(--dot) 1px, transparent 1.4px)',
+  backgroundSize: `${100 / 16}% ${100 / 16}%`,
+};
+
+/** a strip of tape in a 60 by 20 box, torn a little unevenly at both ends */
+function tapePath(seed: number): string {
+  const rand = seeded(seed);
+  const teeth = 5;
+  const end = (x: number, inward: 1 | -1) =>
+    Array.from({ length: teeth + 1 }, (_, i) => {
+      const y = (i / teeth) * 20;
+      return `${Math.round((x + inward * rand() * 2.4) * 10) / 10} ${y}`;
+    });
+  // down the right end, then back up the left
+  return `M ${[...end(60, -1), ...end(0, 1).reverse()].join(' L ')} Z`;
+}
+
+/** the two pieces holding the page down: torn, a little crooked, the same on every screen */
+const TAPE = (['left', 'right'] as const).map((side, i) => {
+  const rand = seeded(seedOf(`draw:tape:${side}`));
+  const angle = 44 + rand() * 8;
+  return { side, d: tapePath(seedOf(`draw:tape:edge:${side}`)), angle: i === 0 ? -angle : angle };
+});
 
 function pathOf(pts: readonly number[]): string {
   if (pts.length < 2) return '';
@@ -137,39 +177,67 @@ export function DrawCanvas({
     : strokes;
 
   return (
-    <div
-      ref={box}
-      data-canvas=""
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      className={cx(
-        'relative aspect-square min-w-[280px] shrink-0',
-        'w-[min(calc(100vw_-_48px),calc(100dvh_-_500px),520px)] lg:w-[min(calc(100dvh_-_430px),560px)]',
-        'touch-none overflow-hidden rounded-lg border border-hairline bg-surface shadow-calm select-none',
-        interactive ? 'cursor-crosshair' : 'cursor-default',
-      )}
-    >
-      <svg
-        viewBox={`0 0 ${CANVAS} ${CANVAS}`}
-        className="pointer-events-none absolute inset-0 size-full"
-        role="img"
-        aria-label={copy.draw.canvas}
-        focusable="false"
+    // the page, and the tape holding it down. the tape sits just over the corners,
+    // outside the page's box, and lets every pointer through to the page.
+    <div className="relative shrink-0">
+      <div
+        ref={box}
+        data-canvas=""
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        className={cx(
+          'relative aspect-square min-w-[280px] shrink-0',
+          'w-[min(calc(100vw_-_48px),calc(100dvh_-_500px),520px)] lg:w-[min(calc(100dvh_-_430px),560px)]',
+          'touch-none overflow-hidden rounded-lg border border-hairline bg-surface shadow-calm select-none',
+          interactive ? 'cursor-crosshair' : 'cursor-default',
+        )}
       >
-        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-          {shown.map((s, i) => (
-            <path key={i} d={pathOf(s.pts)} stroke={inkOf(s.w)} strokeWidth={WIDTH[s.w]} />
-          ))}
-        </g>
-      </svg>
-      {corner ? (
-        <span className="meta pointer-events-none absolute top-4 left-5">{corner}</span>
-      ) : null}
-      {children ? (
-        <div className="absolute inset-0 flex items-center justify-center p-6">{children}</div>
-      ) : null}
+        <svg
+          viewBox={`0 0 ${CANVAS} ${CANVAS}`}
+          className="pointer-events-none absolute inset-0 size-full"
+          role="img"
+          aria-label={copy.draw.canvas}
+          focusable="false"
+        >
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {shown.map((s, i) => (
+              <path key={i} d={pathOf(s.pts)} stroke={inkOf(s.w)} strokeWidth={WIDTH[s.w]} />
+            ))}
+          </g>
+        </svg>
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={DOTS} />
+        {corner ? (
+          <span className="meta pointer-events-none absolute top-4 left-5">{corner}</span>
+        ) : null}
+        {children ? (
+          <div className="absolute inset-0 flex items-center justify-center p-6">{children}</div>
+        ) : null}
+      </div>
+      {TAPE.map((t, i) => (
+        <motion.svg
+          key={t.side}
+          viewBox="0 0 60 20"
+          aria-hidden="true"
+          focusable="false"
+          className={cx(
+            'pointer-events-none absolute -top-[4px] h-[20px] w-[60px] overflow-visible',
+            'sm:-top-[5px] sm:h-[24px] sm:w-[72px]',
+            t.side === 'left' ? '-left-[23px] sm:-left-[28px]' : '-right-[23px] sm:-right-[28px]',
+          )}
+          // pressed down as the page goes up, one corner and then the other
+          initial={{ opacity: 0, scale: 1.3, rotate: t.angle * 0.8 }}
+          animate={{ opacity: 1, scale: 1, rotate: t.angle }}
+          transition={{
+            ...slap,
+            delay: 0.12 + i * 0.1,
+            opacity: { duration: 0.12, delay: 0.12 + i * 0.1 },
+          }}
+        >
+          <path d={t.d} fill="var(--stone)" fillOpacity={0.3} />
+        </motion.svg>
+      ))}
     </div>
   );
 }

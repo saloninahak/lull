@@ -1,16 +1,27 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { CATEGORIES, onLetter, struck, type NpatView } from '@lull/game-logic';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CATEGORIES, onLetter, POINTS_UNIQUE, struck, type NpatView } from '@lull/game-logic';
+import { LetterTile } from '../../components/LetterTile';
 import { PillButton } from '../../components/PillButton';
+import { Shine } from '../../components/Shine';
 import { copy } from '../../copy';
 import { cx } from '../../lib/cx';
-import { settle } from '../../lib/motion';
+import { drawIn, flick, slap } from '../../lib/motion';
 import { nudge } from '../../lib/nudge';
+import { penLine, seeded, seedOf } from '../../lib/pencil';
 import type { Send } from '../../lib/rooms';
 import { ClockLine, OnlineFrame, useNames, type RoomGameProps } from '../rooms/OnlineFrame';
 
 /** an answer goes to the server this long after you stop typing in it */
 const SEND_AFTER_MS = 250;
+
+/** reading out: the answers arrive a row at a time, each row a cell at a time */
+const ROW_GAP = 0.1;
+const CELL_GAP = 0.05;
+
+/** the stop button pops once when it's yours to press */
+const INVITE = { scale: [1, 1.12, 1] };
+const AT_REST = { scale: 1 };
 
 /**
  * name, place, animal, thing. one big letter, four quiet fields and a
@@ -56,6 +67,7 @@ export default function NpatRoom(props: RoomGameProps) {
         )
       }
       below={below}
+      score={(id) => scoreOf(id)}
       caption={(id) => (writing ? copy.npat.filled(view.filled[id] ?? 0) : String(scoreOf(id)))}
       captionLabel={(id, name) =>
         writing
@@ -69,19 +81,8 @@ export default function NpatRoom(props: RoomGameProps) {
         ) : (
           <>
             <p className="meta">{copy.npat.startsWith}</p>
-            <div className="relative mt-1 flex h-[84px] items-center justify-center">
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span
-                  key={view.letter}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8, transition: { duration: 0.14 } }}
-                  transition={settle}
-                  className="display block text-[76px] text-accent"
-                >
-                  {view.letter}
-                </motion.span>
-              </AnimatePresence>
+            <div className="relative mt-1 flex h-[100px] items-center justify-center">
+              <LetterTile letter={view.letter} turn={view.round} />
             </div>
           </>
         )}
@@ -155,13 +156,13 @@ function WriteForm({ view, me, send }: { view: NpatView; me: string; send: Send 
             <label key={category} className="flex flex-col gap-1.5">
               <span className="meta flex items-center gap-2 pl-4">
                 {copy.npat.category[category]}
-                <span
-                  aria-hidden="true"
-                  className={cx(
-                    'size-1.5 rounded-full transition-opacity duration-200',
-                    good ? 'bg-accent opacity-100' : 'opacity-0',
-                  )}
-                />
+                <span aria-hidden="true" className="relative size-4">
+                  <AnimatePresence initial={false}>
+                    {good ? (
+                      <CheckStamp key="good" seed={`npat:check:${view.round}:${category}`} />
+                    ) : null}
+                  </AnimatePresence>
+                </span>
               </span>
               <input
                 ref={(el) => {
@@ -189,13 +190,25 @@ function WriteForm({ view, me, send }: { view: NpatView; me: string; send: Send 
         })}
       </div>
       <div className="flex flex-col items-center gap-2">
-        <PillButton
-          aria-disabled={!canStop}
-          className={cx('min-w-32', !canStop && 'opacity-40')}
-          onClick={(e) => stop(e.currentTarget)}
+        {/* the moment all four are in, stop pops once, to invite the tap */}
+        <motion.span
+          className="inline-flex"
+          initial={false}
+          animate={canStop ? INVITE : AT_REST}
+          transition={
+            canStop
+              ? { duration: 0.42, times: [0, 0.38, 1], ease: ['easeOut', 'easeInOut'] }
+              : { duration: 0.2 }
+          }
         >
-          {copy.npat.stop}
-        </PillButton>
+          <PillButton
+            aria-disabled={!canStop}
+            className={cx('min-w-32', !canStop && 'opacity-40')}
+            onClick={(e) => stop(e.currentTarget)}
+          >
+            {copy.npat.stop}
+          </PillButton>
+        </motion.span>
         {!view.stoppedBy && !canStop ? <p className="meta">{copy.npat.stopHint}</p> : null}
       </div>
     </div>
@@ -238,7 +251,7 @@ function ReadOut({
             </tr>
           </thead>
           <tbody>
-            {view.players.map((p) => (
+            {view.players.map((p, r) => (
               <tr key={p} className="border-t border-hairline">
                 <th scope="row" className="py-1.5 pr-4 text-[14px] font-medium whitespace-nowrap">
                   {nameOf(p)}
@@ -251,11 +264,8 @@ function ReadOut({
                   const canFlag = checking && playing && p !== me && text.trim() !== '';
                   return (
                     <td key={c} className="px-1 py-1.5">
-                      <button
-                        type="button"
-                        aria-pressed={canFlag ? flagged : undefined}
-                        aria-disabled={!canFlag}
-                        aria-label={copy.npat.cell(
+                      <AnswerCell
+                        label={copy.npat.cell(
                           nameOf(p),
                           copy.npat.category[c] ?? c,
                           text,
@@ -263,39 +273,17 @@ function ReadOut({
                           flagged,
                           out,
                         )}
-                        title={canFlag ? copy.npat.flag : undefined}
-                        onClick={(e) => {
-                          if (!canFlag) return nudge(e.currentTarget);
-                          send({ t: 'move', move: { type: 'flag', player: p, field: f } });
-                        }}
-                        className={cx(
-                          'flex h-11 w-full min-w-[120px] items-center justify-between gap-3 rounded-md px-3 text-left',
-                          'transition-colors duration-200 ease-soft',
-                          flagged ? 'bg-ink/[0.07]' : canFlag ? 'hover:bg-paper-soft' : '',
-                          canFlag ? 'cursor-pointer' : 'cursor-default',
-                        )}
-                      >
-                        <span
-                          className={cx(
-                            'truncate text-[14px]',
-                            !text.trim()
-                              ? 'text-faint'
-                              : out
-                                ? 'text-muted line-through'
-                                : 'text-ink',
-                          )}
-                        >
-                          {text.trim() || '—'}
-                        </span>
-                        <span
-                          className={cx(
-                            'shrink-0 font-mono text-[12px] tabular-nums',
-                            pts === 10 ? 'text-accent' : pts ? 'text-ink' : 'text-faint',
-                          )}
-                        >
-                          {copy.npat.points(pts)}
-                        </span>
-                      </button>
+                        text={text}
+                        pts={pts}
+                        out={out}
+                        flagged={flagged}
+                        canFlag={canFlag}
+                        arrive={r * ROW_GAP + f * CELL_GAP}
+                        seed={`npat:strike:${view.round}:${p}:${f}`}
+                        onFlag={() =>
+                          send({ t: 'move', move: { type: 'flag', player: p, field: f } })
+                        }
+                      />
                     </td>
                   );
                 })}
@@ -315,5 +303,146 @@ function ReadOut({
         )
       ) : null}
     </div>
+  );
+}
+
+type AnswerCellProps = {
+  /** what a screen reader hears: who, which, what, and what it scores */
+  label: string;
+  text: string;
+  pts: number;
+  out: boolean;
+  flagged: boolean;
+  canFlag: boolean;
+  /** when it lands, in seconds after the table goes up */
+  arrive: number;
+  /** for the strike, so it's drawn the same on every screen */
+  seed: string;
+  onFlag: () => void;
+};
+
+/**
+ * one answer in the read-out. it drops in on its turn and its points pop on after it.
+ * once it has landed, anything that changes (struck, its points) shows straight away.
+ */
+function AnswerCell({
+  label,
+  text,
+  pts,
+  out,
+  flagged,
+  canFlag,
+  arrive,
+  seed,
+  onFlag,
+}: AnswerCellProps) {
+  const [landed, setLanded] = useState(false);
+  const blank = !text.trim();
+  return (
+    <motion.button
+      type="button"
+      aria-pressed={canFlag ? flagged : undefined}
+      aria-disabled={!canFlag}
+      aria-label={label}
+      title={canFlag ? copy.npat.flag : undefined}
+      onClick={(e) => {
+        if (!canFlag) return nudge(e.currentTarget);
+        onFlag();
+      }}
+      initial={{ opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ ...slap, delay: arrive, opacity: { duration: 0.16, delay: arrive } }}
+      onAnimationComplete={() => setLanded(true)}
+      className={cx(
+        'flex h-11 w-full min-w-[120px] items-center justify-between gap-3 rounded-md px-3 text-left',
+        'transition-colors duration-200 ease-soft',
+        flagged ? 'bg-ink/[0.07]' : canFlag ? 'hover:bg-paper-soft' : '',
+        canFlag ? 'cursor-pointer' : 'cursor-default',
+      )}
+    >
+      <span
+        className={cx('relative min-w-0 text-[14px]', blank || out ? 'text-muted' : 'text-ink')}
+      >
+        <span className="block truncate">{text.trim() || '—'}</span>
+        {out ? <StruckThrough seed={seed} delay={landed ? 0 : arrive + 0.2} /> : null}
+      </span>
+      <Points key={pts} pts={pts} delay={landed ? 0 : arrive + 0.14} />
+    </motion.button>
+  );
+}
+
+/** what an answer scores. it pops on, and pops again when it changes. a 10 catches the light. */
+function Points({ pts, delay }: { pts: number; delay: number }) {
+  const unique = pts === POINTS_UNIQUE;
+  return (
+    <motion.span
+      className={cx(
+        'relative shrink-0 rounded-pill px-1.5 font-mono text-[12px] tabular-nums',
+        unique ? 'bg-accent/15 text-accent' : pts ? 'text-ink' : 'text-muted',
+      )}
+      initial={{ opacity: 0, scale: 1.6 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ ...slap, delay, opacity: { duration: 0.12, delay } }}
+    >
+      {copy.npat.points(pts)}
+      {unique ? <Shine delay={delay + 0.22} /> : null}
+    </motion.span>
+  );
+}
+
+/** the pencil line through an answer the room struck out */
+function StruckThrough({ seed, delay }: { seed: string; delay: number }) {
+  const reduce = useReducedMotion();
+  const d = useMemo(
+    () => penLine(seeded(seedOf(seed)), [-3, 11], [103, 9.5], { shake: 1.2, bow: 1.6, reach: 2 }),
+    [seed],
+  );
+  // stretched to the answer's width: the line keeps its height, only its length changes
+  return (
+    <svg
+      viewBox="0 0 100 20"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      focusable="false"
+      className="pointer-events-none absolute inset-0 size-full overflow-visible"
+    >
+      <motion.path
+        d={d}
+        fill="none"
+        stroke="var(--text)"
+        strokeOpacity={0.7}
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        {...drawIn(reduce, flick(0.3, delay))}
+      />
+    </svg>
+  );
+}
+
+/** the little stamp beside a field's name once its answer starts with the letter */
+function CheckStamp({ seed }: { seed: string }) {
+  const tilt = (seeded(seedOf(seed))() * 2 - 1) * 12;
+  return (
+    <motion.span
+      className="pointer-events-none absolute inset-0 grid place-items-center rounded-full bg-accent/15 text-accent"
+      initial={{ opacity: 0, scale: 1.9, rotate: tilt - 30 }}
+      animate={{ opacity: 1, scale: 1, rotate: tilt }}
+      exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.14 } }}
+      transition={{ ...slap, opacity: { duration: 0.1 } }}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        className="size-[11px]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M3.5 8.6 6.6 11.4 12.5 4.8" />
+      </svg>
+    </motion.span>
   );
 }

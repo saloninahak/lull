@@ -9,6 +9,7 @@ import {
 import { PillButton } from '../../components/PillButton';
 import { Segmented } from '../../components/Segmented';
 import { copy } from '../../copy';
+import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
 import { randomSeed, YOU } from '../../lib/solo';
@@ -31,6 +32,7 @@ export default function WordWheelScreen() {
   const game = usePassAndPlay(wordwheel, () => fresh(6));
   const view = wordwheel.view!(game.state, YOU.id) as WordWheelView;
   const solved = game.status.over;
+  useGameSounds(game.status, YOU.id);
   const hints = view.hinted.length;
   const left = view.slots.filter((s) => !s.done).length;
 

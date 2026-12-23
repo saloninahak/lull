@@ -6,7 +6,6 @@ import { copy } from '../../copy';
 import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
-import { play } from '../../lib/sound';
 import { useComputer } from '../../lib/useComputer';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
@@ -32,7 +31,8 @@ export default function SimScreen() {
     status: sim.status,
     think: simBot,
     fresh,
-    moveSound: 'line',
+    // the board draws and sounds each line itself
+    moveSound: null,
   });
   useGameSounds(status, vs.vsComputer ? vs.you : undefined);
   const again = () => game.restart(fresh());
@@ -87,9 +87,8 @@ export default function SimScreen() {
           round={game.round}
           mover={status.over || vs.computerTurn ? null : state.turn}
           onEdge={(edge, el) => {
-            if (vs.computerTurn) return nudge(el);
-            if (edge < 0 || game.play({ edge })) nudge(el);
-            else play('line');
+            // the bot's turn, a dot with nowhere to go, a drawn line: a quiet nudge
+            if (vs.computerTurn || edge < 0 || game.play({ edge })) nudge(el);
           }}
         />
 

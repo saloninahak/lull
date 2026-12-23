@@ -8,7 +8,6 @@ import { copy } from '../../copy';
 import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
-import { play } from '../../lib/sound';
 import { useComputer } from '../../lib/useComputer';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
@@ -49,7 +48,8 @@ export default function DotsScreen() {
     think: dotsBot,
     // the computer is one opponent: always two players
     fresh: () => fresh(size, 2),
-    moveSound: 'line',
+    // the board draws and sounds each line itself
+    moveSound: null,
   });
   useGameSounds(status, vs.vsComputer ? vs.you : undefined);
   const players = vs.vsComputer ? 2 : count;
@@ -61,6 +61,7 @@ export default function DotsScreen() {
     ...s,
     caption: String(state.scores[i] ?? 0),
     captionLabel: copy.dots.score(s.name, state.scores[i] ?? 0),
+    score: state.scores[i] ?? 0,
   }));
 
   const again = () => game.restart(fresh(size, players));
@@ -74,10 +75,8 @@ export default function DotsScreen() {
   };
 
   const onEdge = (edge: number, el: Element | null) => {
-    if (status.over || vs.computerTurn) return nudge(el);
-    if (game.play({ edge })) return nudge(el);
-    // a closed box chimes; a plain line gets the soft brush
-    play((game.state.last?.claimed.length ?? 0) > 0 ? 'chime' : 'line');
+    // a drawn line, a finished game or the bot's turn: a quiet nudge. the board does the drawing.
+    if (status.over || vs.computerTurn || game.play({ edge })) nudge(el);
   };
 
   // closing a box earns another go. say so, quietly.

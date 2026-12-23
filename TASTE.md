@@ -67,6 +67,7 @@ Rules:
 ### 3.4 Texture
 - A **faint dot grid** on home (`22px` spacing, dots at 8% black), like dotted notebook paper. It's a hard-edged radial gradient, so dots stay crisp.
 - Boards are inline SVG: thin lines, small points, generous cells. Tic tac toe is a hairline grid, not boxes. Squares uses small dots and thin lines. Morris is three squares joined at the middles.
+- **Stickers drawn in code.** Board pieces and tiles (connect four discs, morris pieces, a claimed box in squares, the numbers in zip, the letters in word wheel, the start letter in word chain) are die-cut stickers like the photos: a white border (`--sticker-edge`), a hairline just outside it (`--sticker-rim`) and a soft shadow (`--sticker-shadow`). In svg they come from `components/pieces.tsx`; in html, from the `tile` utility. The second player's pieces still differ by shape (a hollow center, a dashed line), never only by color.
 - **The one place with photographs is rock paper scissors.** Real photos, cut out and given a white die-cut border, laid on the page like stickers (`assets/rps/`). The border is part of the picture; the soft shadow is drawn in CSS (`sticker` in `styles/index.css`) so it follows the shape. Each file is a few tens of KB and loads only with that screen. Their credits are in `assets/rps/LICENSE` and at the bottom of the game's rules. A new photo needs the same: a cut-out, a border, a licence that allows it, and a credit.
 - Players are small **dots** (circle or rounded-square shapes plus color, so color is never the only signal). Up to eight fit on a phone using the compact size.
 
@@ -89,7 +90,11 @@ All motion uses the shared curves in `lib/motion.ts`. Keep every screen on them.
 
 | Name | Value | Feel |
 | --- | --- | --- |
-| `settle` | spring, stiffness 260, damping 28 | a piece landing, a box filling, the turn ring sliding between players |
+| `settle` | spring, stiffness 260, damping 28 | a piece coming back to rest |
+| `slap` | spring, stiffness 430, damping 25, mass 0.85 | a sticker pressed on: pieces, tiles, digits, the turn ring sliding between players |
+| `lift` / `press` | springs, 420/22 and 600/30 | reached for, tapped |
+| `breathe` | 1.9s ease-in-out, looping | something held or waiting |
+| `HOP` + `hopTiming` | 0.46s up and back, staggered | a happy hop along a win, a finished row |
 | `softSettle` | spring, stiffness 260, damping 18 | a touch more give, for the box fill's tiny overshoot |
 | `reveal` | 240ms, `cubic-bezier(.22, 1, .36, 1)` | reveals and hovers |
 | `stroke` | 200ms, `cubic-bezier(.33, 0, .2, 1)` | pencil strokes: lines and marks drawing themselves |
@@ -99,8 +104,10 @@ Rules:
 - Pieces **drop and settle**. A mill **pulses once** and a thin line glows between the pieces. Removed pieces **fade and shrink**. The called bingo number gets a gentle flip.
 - Cards lift `2px` on hover with a slightly deeper shadow.
 - A rejected move gets a **quiet nudge**: a tiny opacity pulse (`1 → .3 → 1`, 320ms). No shake, no message (`lib/nudge.ts`).
-- **Rock paper scissors may play a little more.** Stickers land one after another with a quick spring and a small overshoot, lift when reached for, press when tapped, and a glint crosses the winner. The hands shake on the beat. It is still calm: no screen shake, no confetti, nothing loops except a held fist breathing and the thinking dots.
-- **Reduced motion:** movement turns off, opacity fades stay (`MotionConfig reducedMotion="user"`). Paths fade in instead of drawing. Stickers just fade in and out.
+- **Every game plays a little, the way rock paper scissors does.** Pieces and tiles are stickers: they land with a quick spring and a small overshoot (`slap`), lift when reached for and press when tapped. Lines and marks are pencil strokes that draw themselves. A point scored pops on the caption with a small "+1". A win strikes through in pencil, then the winning pieces hop one after another (`HOP`) and a glint crosses them, while the rest step back. The winner's dot hops and gets a soft glow in the accent. Each board makes its own sounds, so a room hears the other players' moves too.
+- **Rock paper scissors** keeps its photos and its shake on the beat.
+- It is still calm: no screen shake, no confetti, no spinning, no flashing. The only loops are something held or waiting: whoever's turn it is breathes slowly, a piece you picked up breathes, a held disc bobs, the thinking dots pulse.
+- **Reduced motion:** movement turns off, opacity fades stay (`MotionConfig reducedMotion="user"`). Paths fade in instead of drawing. Stickers just fade in and out. Glints are not drawn at all.
 
 ## 5. Sound
 
@@ -110,6 +117,9 @@ Sound is off by default, has its own switches, and never blocks play. All of it 
 - `tick`: a wooden tick (piece placed, disc dropped)
 - `line`: a pencil scratch (line or stroke drawn)
 - `chime`: a gentle chime (box, mill, word found, cell filled)
+- `cross`, `ring`, `strike`, `erase`: pencil on paper (an x, an o, a line through a win, a mark rubbed out)
+- `stamp`: a sticker pressed on (a box taken, a number daubed, a word set down)
+- `pip`: a letter turning up
 - `turn`, `win`, `lose`, `pop`
 
 **Music** (`lib/music.ts`): a slow film-score afternoon, in an Indian classical register.
@@ -156,7 +166,7 @@ From the header of `copy.ts`: **lowercase-leaning, short, calm, honest.** No exc
 | --- | --- |
 | One accent, one strong button per screen | Rainbow UI, several primary actions |
 | Hairlines and very soft shadows | Heavy shadows, thick borders, blur |
-| Pencil-draw and settle motion | Bounce, shake, confetti, spin |
+| Pencil-draw, sticker slap, one hop and a glint | Shake, confetti, spin, endless bouncing |
 | Short, dry, lowercase-leaning copy | Exclamation marks, emoji, "oops", hype |
 | Sound that's off until asked, soft when on | Autoplay, sharp or beepy sounds |
 | Color plus shape plus label | Color as the only signal |

@@ -36,6 +36,7 @@ export default function DotsRoom(props: RoomGameProps) {
       captionLabel={(id, name) =>
         copy.dots.score(name, state.scores[state.players.indexOf(id)] ?? 0)
       }
+      score={(id) => state.scores[state.players.indexOf(id)] ?? 0}
     >
       <DotsBoard
         key={`${match.round}-${state.size}`}

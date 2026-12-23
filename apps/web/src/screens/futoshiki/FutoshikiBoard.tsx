@@ -1,9 +1,13 @@
-import { Fragment, useMemo, useState, type KeyboardEvent } from 'react';
+import { Fragment, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { motion } from 'motion/react';
 import { futoshikiConflicts, type Sign } from '@lull/game-logic';
 import { copy } from '../../copy';
 import { cx } from '../../lib/cx';
+import { slap } from '../../lib/motion';
 import { nudge } from '../../lib/nudge';
 import { nearestInDirection } from '../../lib/roving';
+import { play } from '../../lib/sound';
+import { CellDigit, CellFlash, Note, PadDigit, useWaves } from '../game/digits';
 
 type BoardProps = {
   size: number;
@@ -23,7 +27,24 @@ type BoardProps = {
  * a small chevron that opens toward the bigger cell. sideways between two
  * cells in a row, up or down between two in a column.
  */
-function Chevron({ sign, vertical, broken }: { sign: Sign; vertical: boolean; broken: boolean }) {
+function Chevron({
+  sign,
+  vertical,
+  broken,
+  kept,
+}: {
+  sign: Sign;
+  vertical: boolean;
+  broken: boolean;
+  /** both cells are filled and it holds: it pops once, the moment that happens */
+  kept: boolean;
+}) {
+  const [was, setWas] = useState(kept);
+  const [pops, setPops] = useState(0);
+  if (was !== kept) {
+    setWas(kept);
+    if (kept) setPops(pops + 1);
+  }
   if (!sign) return null;
   // '<' means the first cell (left or top) is the smaller one: the point faces it
   const d = vertical
@@ -34,7 +55,16 @@ function Chevron({ sign, vertical, broken }: { sign: Sign; vertical: boolean; br
       ? 'M 13 4 L 6 10 L 13 16'
       : 'M 7 4 L 14 10 L 7 16';
   return (
-    <svg viewBox="0 0 20 20" className="size-full" aria-hidden="true" focusable="false">
+    <motion.svg
+      key={pops}
+      viewBox="0 0 20 20"
+      className="size-full"
+      aria-hidden="true"
+      focusable="false"
+      initial={pops > 0 ? { scale: 1.7 } : false}
+      animate={{ scale: 1 }}
+      transition={{ ...slap, delay: 0.1 }}
+    >
       <path
         d={d}
         fill="none"
@@ -43,7 +73,7 @@ function Chevron({ sign, vertical, broken }: { sign: Sign; vertical: boolean; br
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-    </svg>
+    </motion.svg>
   );
 }
 
@@ -67,9 +97,20 @@ export function FutoshikiBoard({
   const [focus, setFocus] = useState(0);
   const [notesOn, setNotesOn] = useState(false);
   const [notes, setNotes] = useState<number[][]>(() => Array.from({ length: n * n }, () => []));
+  const pickId = useId();
+  // each digit on the pad pops when it is placed from there
+  const [pops, setPops] = useState<Record<number, number>>({});
   const shown = grid ?? puzzle;
   const editable = grid !== null && solution === null;
   const digits = Array.from({ length: n }, (_, i) => i + 1);
+  // what the cells show: yours, and at the end of a race the answer in what you left
+  const display = useMemo(
+    () => shown.map((d, i) => (solution !== null && d !== solution[i] ? solution[i]! : d)),
+    [shown, solution],
+  );
+  // a sign holds once both its cells are filled and the bigger one is where it points
+  const holds = (a: number, b: number, sign: Sign) =>
+    a !== 0 && b !== 0 && (sign === '<' ? a < b : a > b);
   const points = useMemo(
     () => Array.from({ length: n * n }, (_, i) => [i % n, Math.floor(i / n)] as const),
     [n],
@@ -82,6 +123,22 @@ export function FutoshikiBoard({
     );
     return { cells: new Set(c.cells), right: new Set(c.right), below: new Set(c.below) };
   }, [n, right, below, shown]);
+
+  // the rows and the columns: finishing one sends a little wave along it
+  const units = useMemo(
+    () => [
+      ...Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, k) => r * n + k)),
+      ...Array.from({ length: n }, (_, k) => Array.from({ length: n }, (_, r) => r * n + k)),
+    ],
+    [n],
+  );
+  const wave = useWaves(
+    display,
+    `${n}:${puzzle.join('')}:${right.join('')}:${below.join('')}`,
+    units,
+    (u) => u.every((c) => display[c] !== 0 && !bad.cells.has(c)),
+    n,
+  );
 
   const placed = (d: number) => shown.filter((x) => x === d).length;
 
@@ -96,12 +153,19 @@ export function FutoshikiBoard({
       );
       return;
     }
-    if (shown[cell] !== d) onSet(cell, d);
+    if (shown[cell] !== d) {
+      onSet(cell, d);
+      play('pop');
+      setPops((p) => ({ ...p, [d]: (p[d] ?? 0) + 1 }));
+    }
   };
 
   const erase = (cell: number | null, el: Element | null) => {
     if (cell === null || !editable || puzzle[cell] !== 0) return nudge(el);
-    if (shown[cell] !== 0) return onSet(cell, 0);
+    if (shown[cell] !== 0) {
+      play('erase');
+      return onSet(cell, 0);
+    }
     if (notes[cell]!.length) return setNotes((all) => all.map((l, i) => (i === cell ? [] : l)));
     nudge(el);
   };
@@ -188,14 +252,29 @@ export function FutoshikiBoard({
                     onClick={() => setPicked(i)}
                     style={{ gridRow: r * 2 + 1, gridColumn: k * 2 + 1 }}
                     className={cx(
-                      'relative grid place-items-center rounded-md border select-none',
+                      'relative grid place-items-center overflow-hidden rounded-md border select-none',
                       'transition-colors duration-150 ease-soft outline-offset-[-3px]',
-                      picked === i ? 'border-accent bg-accent/15' : 'border-hairline bg-surface',
+                      picked === i ? 'border-transparent bg-surface' : 'border-hairline bg-surface',
                       bad.cells.has(i) && 'bg-ink/[0.08]',
                       editable && !given ? 'cursor-pointer hover:bg-ink/[0.03]' : 'cursor-default',
                     )}
                   >
-                    {digit ? (
+                    {/* the pick slides from cell to cell: an accent edge and a soft tint */}
+                    {picked === i ? (
+                      <motion.span
+                        layoutId={`${pickId}-pick`}
+                        transition={slap}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-[inherit] border border-accent bg-accent/15"
+                      />
+                    ) : null}
+                    <CellFlash cell={i} wave={wave} />
+                    <CellDigit
+                      digit={digit}
+                      cell={i}
+                      wave={wave}
+                      arrive={given ? (r + k) * 0.04 : undefined}
+                    >
                       <span
                         className={cx(
                           'font-mono text-[20px] tabular-nums sm:text-[22px]',
@@ -207,14 +286,15 @@ export function FutoshikiBoard({
                       >
                         {digit}
                       </span>
-                    ) : cellNotes.length ? (
+                    </CellDigit>
+                    {digit ? null : cellNotes.length ? (
                       <span
                         aria-hidden="true"
                         className="grid size-full grid-cols-3 p-1 font-mono text-[10px] leading-none text-muted"
                       >
                         {digits.map((d) => (
                           <span key={d} className="grid place-items-center">
-                            {cellNotes.includes(d) ? d : ''}
+                            {cellNotes.includes(d) ? <Note n={d} /> : ''}
                           </span>
                         ))}
                       </span>
@@ -225,7 +305,12 @@ export function FutoshikiBoard({
                       className="grid place-items-center p-0.5"
                       style={{ gridRow: r * 2 + 1, gridColumn: k * 2 + 2 }}
                     >
-                      <Chevron sign={right[i]!} vertical={false} broken={bad.right.has(i)} />
+                      <Chevron
+                        sign={right[i]!}
+                        vertical={false}
+                        broken={bad.right.has(i)}
+                        kept={holds(display[i]!, display[i + 1]!, right[i]!)}
+                      />
                     </span>
                   ) : null}
                   {r < n - 1 ? (
@@ -233,7 +318,12 @@ export function FutoshikiBoard({
                       className="grid place-items-center p-0.5"
                       style={{ gridRow: r * 2 + 2, gridColumn: k * 2 + 1 }}
                     >
-                      <Chevron sign={below[i]!} vertical broken={bad.below.has(i)} />
+                      <Chevron
+                        sign={below[i]!}
+                        vertical
+                        broken={bad.below.has(i)}
+                        kept={holds(display[i]!, display[i + n]!, below[i]!)}
+                      />
                     </span>
                   ) : null}
                 </Fragment>
@@ -251,19 +341,16 @@ export function FutoshikiBoard({
             className="flex flex-wrap items-center justify-center gap-1"
           >
             {digits.map((d) => (
-              <button
+              <PadDigit
                 key={d}
-                type="button"
-                aria-label={copy.sudoku.digit(d, Math.max(0, n - placed(d)))}
-                onClick={(e) => enter(picked, d, e.currentTarget)}
-                className={cx(
-                  'grid size-11 place-items-center rounded-full font-mono text-[16px] tabular-nums',
-                  'transition-colors duration-200 ease-soft hover:bg-paper-soft',
-                  placed(d) >= n ? 'text-faint' : notesOn ? 'text-muted' : 'text-ink',
-                )}
-              >
-                {d}
-              </button>
+                digit={d}
+                label={copy.sudoku.digit(d, Math.max(0, n - placed(d)))}
+                done={placed(d) >= n}
+                quiet={notesOn}
+                active={picked !== null && shown[picked] === d}
+                pop={pops[d] ?? 0}
+                onClick={(el) => enter(picked, d, el)}
+              />
             ))}
           </div>
           <div

@@ -32,6 +32,7 @@ export default function WordWheelRoom(props: RoomGameProps) {
       line={playing ? copy.wordwheel.race : copy.room.watchingRound}
       caption={(id) => `${view.progress[id] ?? 0}/${total}`}
       captionLabel={(id, name) => copy.wordwheel.progress(name, view.progress[id] ?? 0, total)}
+      score={(id) => view.progress[id] ?? 0}
     >
       <WordWheelBoard
         key={match.round}

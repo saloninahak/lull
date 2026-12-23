@@ -33,6 +33,7 @@ export default function WordSprintRoom(props: RoomGameProps) {
       captionLabel={(id, name) =>
         copy.wordsprint.progress(name, used(id), SPRINT_GUESSES, view.found[id] === true)
       }
+      score={(id) => (view.found[id] ? 1 : 0)}
     >
       <WordSprintBoard
         key={match.round}

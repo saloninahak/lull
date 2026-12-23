@@ -1,15 +1,47 @@
 import { useState } from 'react';
+import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { drawerOf, type DrawView, type StrokeWidth } from '@lull/game-logic';
 import { PillButton } from '../../components/PillButton';
 import { Segmented } from '../../components/Segmented';
 import { copy } from '../../copy';
 import { cx } from '../../lib/cx';
+import { lift, press, reveal, slap } from '../../lib/motion';
+import { seeded, seedOf } from '../../lib/pencil';
 import { ClockLine, OnlineFrame, useNames, type RoomGameProps } from '../rooms/OnlineFrame';
 import { DrawCanvas } from './DrawCanvas';
 
 const PENS: ReadonlyArray<{ value: StrokeWidth; label: string }> = ([1, 2, 3] as const).map(
   (value) => ({ value, label: copy.draw.pens[value]! }),
 );
+
+/**
+ * a word card: dealt onto the page one after another, quick and with a little
+ * overshoot, lifted when reached for, pressed when picked. like the rock paper
+ * scissors cards.
+ */
+function dealt(i: number, tilt: number): Variants {
+  const delay = 0.08 + i * 0.08;
+  return {
+    hidden: { opacity: 0, y: 18, scale: 1.3, rotate: tilt + 8 },
+    show: {
+      opacity: 1,
+      y: 0,
+      scale: 1,
+      rotate: tilt,
+      transition: { ...slap, delay, opacity: { duration: 0.14, delay } },
+    },
+    lift: { y: -5, scale: 1.05, rotate: tilt * 0.3, transition: lift },
+    press: { y: 1, scale: 0.95, rotate: 0, transition: press },
+  };
+}
+
+/** the deeper shadow under a card follows it: there when it lifts, less when it's pressed */
+const LIFT_SHADOW: Variants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 0 },
+  lift: { opacity: 1, transition: reveal },
+  press: { opacity: 0.4, transition: { duration: 0.08 } },
+};
 
 /**
  * pictionary: one person draws a word they picked from three. everyone
@@ -51,6 +83,7 @@ export default function PictionaryRoom(props: RoomGameProps) {
           offset={offset}
         />
       }
+      score={(id) => scoreOf(id)}
       caption={(id) =>
         id === drawer && view.phase !== 'done'
           ? `${scoreOf(id)} · ${copy.draw.drawer}`
@@ -70,21 +103,7 @@ export default function PictionaryRoom(props: RoomGameProps) {
           onPiece={({ pts, cont, w }) => send1({ type: 'stroke', w, pts, cont })}
         >
           {view.phase === 'choose' && isDrawer && view.choices ? (
-            <div
-              role="group"
-              aria-label={copy.draw.pickWord}
-              className="flex flex-wrap justify-center gap-2"
-            >
-              {view.choices.map((w, i) => (
-                <PillButton
-                  key={w}
-                  variant="quiet"
-                  onClick={() => send1({ type: 'choose', index: i })}
-                >
-                  {w}
-                </PillButton>
-              ))}
-            </div>
+            <WordCards words={view.choices} onPick={(i) => send1({ type: 'choose', index: i })} />
           ) : null}
         </DrawCanvas>
 
@@ -100,11 +119,24 @@ export default function PictionaryRoom(props: RoomGameProps) {
                   key={i}
                   aria-hidden="true"
                   className={cx(
-                    'w-3 border-b-[1.5px] text-center leading-none',
+                    'w-3 border-b-[1.5px] text-center leading-none transition-colors duration-200',
                     ch ? 'border-transparent text-ink' : 'border-ink/30',
                   )}
                 >
-                  {ch ?? ''}
+                  {/* a letter turning up pops onto its blank */}
+                  <AnimatePresence initial={false}>
+                    {ch ? (
+                      <motion.span
+                        key={ch}
+                        className="inline-block"
+                        initial={{ opacity: 0, scale: 1.8, y: -6 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        transition={{ ...slap, opacity: { duration: 0.12 } }}
+                      >
+                        {ch}
+                      </motion.span>
+                    ) : null}
+                  </AnimatePresence>
                 </span>
               ))}
             </p>
@@ -139,6 +171,48 @@ export default function PictionaryRoom(props: RoomGameProps) {
         </div>
       </div>
     </OnlineFrame>
+  );
+}
+
+/** the drawer's three words, as cards laid on the page, each a little crooked */
+function WordCards({
+  words,
+  onPick,
+}: {
+  words: readonly string[];
+  onPick: (index: number) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={copy.draw.pickWord}
+      className="flex w-full flex-col items-center gap-3.5"
+    >
+      {words.map((w, i) => {
+        const tilt = (seeded(seedOf(`draw:card:${w}`))() * 2 - 1) * 3.5;
+        return (
+          <motion.button
+            key={w}
+            type="button"
+            onClick={() => onPick(i)}
+            variants={dealt(i, tilt)}
+            initial="hidden"
+            animate="show"
+            whileHover="lift"
+            whileFocus="lift"
+            whileTap="press"
+            className="tile display relative w-[min(100%,224px)] cursor-pointer touch-manipulation rounded-sm px-5 pt-2.5 pb-3 text-[28px] text-ink select-none"
+          >
+            <motion.span
+              aria-hidden="true"
+              variants={LIFT_SHADOW}
+              className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] shadow-lift"
+            />
+            {w}
+          </motion.button>
+        );
+      })}
+    </div>
   );
 }
 

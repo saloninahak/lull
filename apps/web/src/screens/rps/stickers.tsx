@@ -8,6 +8,7 @@ import rockThing from '../../assets/rps/rock.webp';
 import scissorsHand from '../../assets/rps/scissors-hand.webp';
 import scissorsThing from '../../assets/rps/scissors.webp';
 import { cx } from '../../lib/cx';
+import { slap } from '../../lib/motion';
 
 /** a sticker's file, and its width over its height, so a glint can be cut to its shape */
 export type Art = { src: string; ratio: number };
@@ -28,7 +29,7 @@ export const TILT: Record<Throw, number> = { rock: -4, paper: 3, scissors: -2 };
 export const THING_TILT: Record<Throw, number> = { rock: 8, paper: -7, scissors: 11 };
 
 /** a sticker landing: quick, with a little overshoot, like a thumb pressing it on */
-export const slap: Transition = { type: 'spring', stiffness: 430, damping: 25, mass: 0.85 };
+export { slap };
 const quick: Transition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] };
 
 /** the second shadow and the glint follow the card they sit in: it lifts, they respond */

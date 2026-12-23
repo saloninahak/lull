@@ -18,7 +18,6 @@ import { copy } from '../../copy';
 import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
-import { play } from '../../lib/sound';
 import { useComputer } from '../../lib/useComputer';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
 import { BelowBoard, GameScreen } from '../game/GameScreen';
@@ -44,6 +43,8 @@ export default function MorrisScreen() {
     status: morris.status,
     think: morrisBot,
     fresh,
+    // the board sounds each move itself
+    moveSound: null,
   });
   useGameSounds(status, vs.vsComputer ? vs.you : undefined);
   const [picked, setPicked] = useState<number | null>(null);
@@ -81,15 +82,13 @@ export default function MorrisScreen() {
 
   const onPoint = (p: number, el: Element) => {
     if (!playing) return;
+    // the board ticks, chimes and rubs out as each move lands
     if (state.removing) {
       if (game.play({ type: 'remove', at: p })) nudge(el);
-      else play('chime'); // a piece taken after a mill
       return;
     }
     if (stage === 'placing') {
       if (game.play({ type: 'place', to: p })) nudge(el);
-      // a move that makes a mill leaves you to remove a piece next
-      else play(game.state.removing ? 'chime' : 'tick');
       return;
     }
     if (state.board[p] === turn) {
@@ -99,10 +98,7 @@ export default function MorrisScreen() {
     if (selected !== null && state.board[p] === null) {
       const from = selected;
       if (game.play({ type: 'move', from, to: p })) nudge(el);
-      else {
-        setPicked(null);
-        play(game.state.removing ? 'chime' : 'tick');
-      }
+      else setPicked(null);
       return;
     }
     nudge(el);

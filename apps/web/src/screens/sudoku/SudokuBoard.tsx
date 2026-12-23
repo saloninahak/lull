@@ -1,9 +1,13 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { motion } from 'motion/react';
 import { conflicts, PEERS } from '@lull/game-logic';
 import { copy } from '../../copy';
 import { cx } from '../../lib/cx';
+import { slap } from '../../lib/motion';
 import { nudge } from '../../lib/nudge';
 import { nearestInDirection } from '../../lib/roving';
+import { play } from '../../lib/sound';
+import { CellDigit, CellFlash, Note, PadDigit, useWaves } from '../game/digits';
 
 /** 50 units per cell */
 const CELL = 50;
@@ -22,6 +26,19 @@ const LINES = (() => {
 })();
 
 const emptyNotes = () => Array.from({ length: 81 }, () => [] as number[]);
+
+/** the 27 units a sudoku is made of: nine rows, nine columns, nine boxes */
+const UNITS_OF_9: number[][] = (() => {
+  const out: number[][] = [];
+  for (let k = 0; k < 9; k++) {
+    out.push(Array.from({ length: 9 }, (_, j) => k * 9 + j));
+    out.push(Array.from({ length: 9 }, (_, j) => j * 9 + k));
+    const r = Math.floor(k / 3) * 3;
+    const c = (k % 3) * 3;
+    out.push(Array.from({ length: 9 }, (_, j) => (r + Math.floor(j / 3)) * 9 + c + (j % 3)));
+  }
+  return out;
+})();
 
 type BoardProps = {
   puzzle: readonly number[];
@@ -42,6 +59,8 @@ type BoardProps = {
  * digit. the cells that share a row, column or box get a barely-there
  * tint, the same digit elsewhere a soft one, and a repeat is marked on
  * both cells. notes are this pc's scribbles: they never leave it.
+ * a digit is stamped in, the pick slides between cells, and a row, column
+ * or box you finish lights up and hops along. a solved grid hops corner to corner.
  */
 export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProps) {
   const [picked, setPicked] = useState<number | null>(null);
@@ -49,9 +68,24 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
   const [notesOn, setNotesOn] = useState(false);
   const [notes, setNotes] = useState<number[][]>(emptyNotes);
 
+  const pickId = useId();
+  // each digit on the pad pops when it is placed from there
+  const [pops, setPops] = useState<Record<number, number>>({});
   const shown = grid ?? puzzle;
   const editable = grid !== null && solution === null;
   const clash = useMemo(() => new Set(conflicts(shown)), [shown]);
+  // what the cells show: yours, and at the end of a race the answer in what you left
+  const display = useMemo(
+    () => shown.map((d, i) => (solution !== null && d !== solution[i] ? solution[i]! : d)),
+    [shown, solution],
+  );
+  const wave = useWaves(
+    display,
+    puzzle.join(''),
+    UNITS_OF_9,
+    (u) => u.every((c) => display[c] !== 0 && !clash.has(c)),
+    9,
+  );
   const peers = useMemo(() => new Set(picked !== null ? PEERS[picked] : []), [picked]);
   const pickedDigit = picked !== null ? shown[picked]! : 0;
 
@@ -82,12 +116,19 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
       if (shown[cell] !== 0) return nudge(el);
       return toggleNote(cell, d);
     }
-    if (shown[cell] !== d) onSet(cell, d);
+    if (shown[cell] !== d) {
+      onSet(cell, d);
+      play('pop');
+      setPops((p) => ({ ...p, [d]: (p[d] ?? 0) + 1 }));
+    }
   };
 
   const erase = (cell: number | null, el: Element | null) => {
     if (cell === null || !editable || puzzle[cell] !== 0) return nudge(el);
-    if (shown[cell] !== 0) return onSet(cell, 0);
+    if (shown[cell] !== 0) {
+      play('erase');
+      return onSet(cell, 0);
+    }
     if (notes[cell]!.length) {
       setNotes((all) => all.map((n, i) => (i === cell ? [] : n)));
       return;
@@ -165,7 +206,7 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
           role="grid"
           aria-label={copy.play.board}
           onKeyDown={onKeyDown}
-          className="absolute inset-0 grid grid-cols-9"
+          className="absolute inset-0 grid grid-cols-9 grid-rows-9"
         >
           {shown.map((d, i) => {
             const given = puzzle[i] !== 0;
@@ -192,7 +233,7 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
                   'relative grid place-items-center outline-offset-[-3px] select-none',
                   'transition-colors duration-150 ease-soft',
                   picked === i
-                    ? 'bg-accent/20'
+                    ? ''
                     : repeated
                       ? 'bg-ink/[0.08]'
                       : pickedDigit !== 0 && d === pickedDigit
@@ -203,7 +244,25 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
                   editable && !given ? 'cursor-pointer' : 'cursor-default',
                 )}
               >
-                {digit ? (
+                {/* the pick slides from cell to cell */}
+                {picked === i ? (
+                  <motion.span
+                    layoutId={`${pickId}-pick`}
+                    transition={slap}
+                    aria-hidden="true"
+                    className={cx(
+                      'pointer-events-none absolute inset-0',
+                      repeated ? 'bg-ink/[0.1]' : 'bg-accent/20',
+                    )}
+                  />
+                ) : null}
+                <CellFlash cell={i} wave={wave} />
+                <CellDigit
+                  digit={digit}
+                  cell={i}
+                  wave={wave}
+                  arrive={given ? (Math.floor(i / 9) + (i % 9)) * 0.022 : undefined}
+                >
                   <span
                     className={cx(
                       'font-mono text-[17px] tabular-nums',
@@ -215,7 +274,8 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
                   >
                     {digit}
                   </span>
-                ) : cellNotes.length ? (
+                </CellDigit>
+                {digit ? null : cellNotes.length ? (
                   <span
                     aria-hidden="true"
                     className="grid size-full grid-cols-3 grid-rows-3 p-[3px] font-mono text-[9px] leading-none text-muted sm:text-[10px]"
@@ -228,7 +288,7 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
                           pickedDigit === n && 'font-semibold text-ink',
                         )}
                       >
-                        {cellNotes.includes(n) ? n : ''}
+                        {cellNotes.includes(n) ? <Note n={n} /> : ''}
                       </span>
                     ))}
                   </span>
@@ -246,25 +306,18 @@ export function SudokuBoard({ puzzle, grid, solution, onSet, onHint }: BoardProp
             aria-label={copy.sudoku.digits}
             className="flex flex-wrap items-center justify-center gap-1"
           >
-            {DIGITS.map((n) => {
-              const done = finished(n);
-              return (
-                <button
-                  key={n}
-                  type="button"
-                  aria-label={copy.sudoku.digit(n, Math.max(0, 9 - placed[n]!))}
-                  onClick={(e) => enter(picked, n, e.currentTarget)}
-                  className={cx(
-                    'grid size-11 place-items-center rounded-full font-mono text-[16px] tabular-nums',
-                    'transition-[background-color,color,opacity] duration-200 ease-soft hover:bg-paper-soft',
-                    done ? 'text-faint' : notesOn ? 'text-muted' : 'text-ink',
-                    pickedDigit === n && 'bg-accent/15',
-                  )}
-                >
-                  {n}
-                </button>
-              );
-            })}
+            {DIGITS.map((n) => (
+              <PadDigit
+                key={n}
+                digit={n}
+                label={copy.sudoku.digit(n, Math.max(0, 9 - placed[n]!))}
+                done={finished(n)}
+                quiet={notesOn}
+                active={pickedDigit === n}
+                pop={pops[n] ?? 0}
+                onClick={(el) => enter(picked, n, el)}
+              />
+            ))}
           </div>
           <div
             role="group"
@@ -300,7 +353,7 @@ function Tool({
       onClick={(e) => onClick(e.currentTarget)}
       className={cx(
         'inline-flex h-11 items-center rounded-pill px-4 text-[13px] select-none',
-        'transition-colors duration-200 ease-soft',
+        'transition-[background-color,color,scale] duration-200 ease-soft motion-safe:active:scale-95',
         pressed ? 'bg-ink/[0.07] text-ink' : 'text-muted hover:bg-paper-soft hover:text-ink',
       )}
     >

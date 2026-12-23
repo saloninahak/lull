@@ -37,8 +37,8 @@ export function useComputer<S, M>({
   think: (state: S, me: string, level: BotLevel, options: BotOptions) => M | null;
   /** a new game, for when the opponent changes */
   fresh: () => S;
-  /** what the computer's move sounds like */
-  moveSound?: Cue;
+  /** what the computer's move sounds like. null when the board makes its own sound. */
+  moveSound?: Cue | null;
 }) {
   const [opponent, setOpponentState] = useState<Opponent>('friend');
   const vsComputer = opponent !== 'friend';
@@ -58,7 +58,7 @@ export function useComputer<S, M>({
         now: () => performance.now(),
       });
       if (move === null) return;
-      if (play(move) === null) {
+      if (play(move) === null && moveSound) {
         sound(moveSound);
       }
     }, THINK_MS);

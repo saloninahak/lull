@@ -6,9 +6,11 @@ import {
   type HangmanState,
   type HangmanView,
   type Player,
+  type Status,
 } from '@lull/game-logic';
 import { PillButton } from '../../components/PillButton';
 import { copy } from '../../copy';
+import { useGameSounds } from '../../lib/gameSounds';
 import { nudge } from '../../lib/nudge';
 import { navigate } from '../../lib/router';
 import { randomSeed, YOU } from '../../lib/solo';
@@ -19,6 +21,11 @@ import { HangmanBoard } from './HangmanBoard';
 
 /** on your own, the app sets the word. it's the setter seat, and never plays. */
 const APP: Player = { id: 'lull', name: 'lull' };
+
+/** how a word stands, for the win and lose cues. fixed objects, so a cue plays once. */
+const GUESSING: Status = { over: false };
+const SOLVED: Status = { over: true, winner: [YOU.id] };
+const HANGED: Status = { over: true, winner: [] };
 
 function freshWord(): HangmanState {
   const start = hangman.init([APP, YOU], { seed: randomSeed() });
@@ -32,6 +39,9 @@ export default function HangmanScreen() {
   const view = hangman.view!(game.state, YOU.id) as HangmanView;
   const over = view.phase !== 'guess';
   const again = () => game.restart(freshWord());
+
+  // on your own the word just ends, so the win or the loss comes from how it ended
+  useGameSounds(!over ? GUESSING : view.last?.solved ? SOLVED : HANGED, YOU.id);
 
   const guess = (letter: string, el: Element | null) => {
     if (over || view.guessed.includes(letter)) return nudge(el);
@@ -78,6 +88,7 @@ export default function HangmanScreen() {
         mask={view.mask}
         guessed={view.guessed}
         canGuess={!over}
+        round={game.round}
         onGuess={guess}
       />
 

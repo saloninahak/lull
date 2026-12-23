@@ -10,6 +10,7 @@ import {
 import { PillButton } from '../../components/PillButton';
 import { Segmented } from '../../components/Segmented';
 import { copy } from '../../copy';
+import { useGameSounds } from '../../lib/gameSounds';
 import { navigate } from '../../lib/router';
 import { randomSeed, YOU } from '../../lib/solo';
 import { usePassAndPlay } from '../../lib/usePassAndPlay';
@@ -28,6 +29,8 @@ export default function SudokuScreen() {
   const game = usePassAndPlay(sudoku, () => fresh('easy'));
   const view = sudoku.view!(game.state, YOU.id) as SudokuView;
   const solved = game.status.over;
+  // the board chimes for each finished row, column and box; the win is the screen's
+  useGameSounds(game.status);
 
   const again = (l = level) => {
     setHints(0);
