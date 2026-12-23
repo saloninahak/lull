@@ -26,5 +26,6 @@ export * from './wordsprint.ts';
 export * from './bots.ts';
 export * from './room.ts';
 export * from './protocol.ts';
+export * from './serve.ts';
 
 export { games } from './registry.ts';

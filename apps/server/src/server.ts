@@ -7,23 +7,33 @@ import { extname, resolve, sep } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import {
+  actionFor,
   createRoom,
+  CREATES_PER_MINUTE,
   hasSprintVectors,
   isError,
   makeCode,
   MAX_MESSAGE_BYTES,
+  MESSAGES_PER_WINDOW,
+  MISSES_PER_MINUTE,
   normalizeCode,
   ONLINE_GAMES,
+  originMatcher,
   parseClientMessage,
   parseCreateRequest,
   parseSprintVectors,
+  perMinute,
   reduceRoom,
   roomView,
   setSprintVectors,
+  WINDOW_MS,
   type Room,
   type RoomAction,
   type ServerMessage,
 } from '@lull/game-logic';
+
+// kept here too, for anything that imported it from the server
+export { originMatcher };
 
 /**
  * the room server. it holds every room in memory (readme 6: no storage),
@@ -94,16 +104,6 @@ export type RunningServer = { port: number; close: () => Promise<void> };
 
 type Client = { code: string; id: string } | null;
 
-// drawing sends a few pieces a second, so this leaves room for that and nothing silly
-const MESSAGES_PER_WINDOW = 90;
-const WINDOW_MS = 5_000;
-const CREATES_PER_MINUTE = 20;
-/**
- * room codes are four letters, so a stranger could try to guess them. a few
- * wrong codes a minute is a typo; more than this is someone knocking on doors.
- */
-const MISSES_PER_MINUTE = 12;
-
 /** the same few headers on everything the server sends */
 const SAFE_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -111,50 +111,6 @@ const SAFE_HEADERS = {
   'x-frame-options': 'DENY',
   'cross-origin-resource-policy': 'cross-origin',
 } as const;
-
-/**
- * an allowed origin can end in a wildcard part, so one entry covers every
- * test (preview) address: `https://lull-*.vercel.app`. only `*` is special,
- * and it never crosses a dot or a slash.
- */
-export function originMatcher(patterns: readonly string[]): (origin: string) => boolean {
-  const res = patterns.map(
-    (p) =>
-      new RegExp(
-        `^${p
-          .split('*')
-          .map((part) => part.replace(/[.+?^${}()|[\]\\/]/g, '\\$&'))
-          .join('[a-z0-9-]*')}$`,
-        'i',
-      ),
-  );
-  return (origin) => res.some((re) => re.test(origin));
-}
-
-/** count things per address over the last minute */
-function perMinute(limit: number, now: () => number) {
-  const seen = new Map<string, number[]>();
-  return {
-    /** count one, and say whether it's still within the limit */
-    take(key: string): boolean {
-      const t = now();
-      const recent = (seen.get(key) ?? []).filter((x) => t - x < 60_000);
-      if (recent.length >= limit) {
-        seen.set(key, recent);
-        return false;
-      }
-      seen.set(key, [...recent, t]);
-      return true;
-    },
-    /** forget addresses that have gone quiet */
-    prune() {
-      const t = now();
-      for (const [key, times] of seen) {
-        if (times.every((x) => t - x >= 60_000)) seen.delete(key);
-      }
-    },
-  };
-}
 
 export function startServer(options: ServerOptions): Promise<RunningServer> {
   loadWordList();
@@ -456,40 +412,8 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       if (!client) return send(ws, { t: 'error', error: 'say-hello' });
       const { code, id } = client;
 
-      let action: RoomAction;
-      switch (msg.t) {
-        case 'setup':
-          action = { type: 'setup', by: id, game: msg.game, options: msg.options };
-          break;
-        case 'start':
-          action = { type: 'start', by: id, seed: randomInt(2 ** 31), now: t };
-          break;
-        case 'ready':
-          action = {
-            type: 'ready',
-            by: id,
-            ready: msg.ready,
-            seed: randomInt(2 ** 31),
-            now: t,
-          };
-          break;
-        case 'move':
-          action = { type: 'move', by: id, move: msg.move, now: t };
-          break;
-        case 'lobby':
-          action = { type: 'lobby', by: id };
-          break;
-        case 'takeback':
-          action = { type: 'takeback', by: id };
-          break;
-        case 'answer':
-          action = { type: 'answer', by: id, accept: msg.accept };
-          break;
-        case 'leave':
-          unbind(ws);
-          action = { type: 'leave', id };
-          break;
-      }
+      if (msg.t === 'leave') unbind(ws);
+      const action: RoomAction = actionFor(msg, id, { now: t, seed: () => randomInt(2 ** 31) });
       const error = act(code, action);
       if (error) send(ws, { t: 'error', error });
     };

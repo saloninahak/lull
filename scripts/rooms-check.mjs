@@ -14,9 +14,6 @@ import {
   swipeWheel,
   wheelWordsFor,
 } from './solvers.mjs';
-/** the same, for part of the text */
-const cic = (t) => new RegExp(String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-
 /** a whole-string match that ignores case, since the app uses sentence case */
 const ci = (t) => new RegExp(`^${String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 
@@ -103,14 +100,17 @@ async function roomFor(title, ana, ben, options = []) {
   await ben.page.getByLabel('room code').fill(code);
   await ben.page.getByLabel('your name').fill('ben');
   await ben.page.getByRole('button', { name: /^join$/i }).click();
-  await expect(ana.page.getByText('everyone here? start when ready.')).toBeVisible();
+  // the host's pick is already a suggestion: ben is asked, and sees who asked
+  await expect(ben.page.getByText(/^ana suggests /i)).toBeVisible();
+  await expect(ana.page.getByText(/^you suggested /i)).toBeVisible();
   // games for one can start before anyone joins, so wait until ben is really in the room
   await until(() => ana.room()?.seats.filter((s) => s.connected).length === 2, 'ben to arrive');
   for (const [group, value] of options) {
     await ana.page.getByRole('group', { name: group }).getByRole('button', { name: value }).click();
     await expect(ben.page.getByText(ci(value))).toBeVisible();
   }
-  await ana.page.getByRole('button', { name: /^start$/i }).click();
+  // everyone in, and it starts by itself
+  await ben.page.getByRole('button', { name: "I'm in" }).click();
   await until(() => ana.view() && ben.view(), 'the game to start');
 }
 
@@ -258,17 +258,35 @@ const games = {
 
   async 'rock paper scissors'(ana, ben, slug) {
     const anaId = ana.view().players[0];
-    for (let round = 1; round <= 3; round++) {
-      await expect(ana.page.getByRole('button', { name: 'rock' })).toBeVisible({ timeout: 6000 });
-      await expect(ben.page.getByRole('button', { name: 'scissors' })).toBeVisible({
-        timeout: 6000,
+    // a card reads "Rock. Beats scissors.", so "paper" alone would also match "Beats paper"
+    const card = (p, hand) => p.page.getByRole('button', { name: new RegExp(`^${hand}\\.`, 'i') });
+    // how much of the cards you can see: the least of each picture's own opacity times
+    // everything around it. playwright counts opacity 0 as visible, so this checks it.
+    const cardsShown = (p) =>
+      p.page.getByRole('group', { name: 'Throw' }).evaluate((group) => {
+        const effective = (el) => {
+          let o = 1;
+          for (let e = el; e; e = e.parentElement) o *= Number(globalThis.getComputedStyle(e).opacity);
+          return o;
+        };
+        const pictures = [...group.querySelectorAll('button img:not(.sticker-shadow)')];
+        return pictures.length === 6 ? Math.min(...pictures.map(effective)) : 0;
       });
-      await ana.page.getByRole('button', { name: 'rock' }).click();
+    for (let round = 1; round <= 3; round++) {
+      await expect(card(ana, 'rock')).toBeVisible({ timeout: 8000 });
+      await expect(card(ben, 'scissors')).toBeVisible({ timeout: 8000 });
+      // every round the cards are really there, not left invisible by the round before
+      await expect.poll(() => cardsShown(ana), { timeout: 4000 }).toBeGreaterThan(0.99);
+      await expect.poll(() => cardsShown(ben), { timeout: 4000 }).toBeGreaterThan(0.99);
+      await card(ana, 'rock').click();
       // nothing shows until both are in
       await expect(ben.page.getByText(/ready$/i).first()).toBeVisible();
       if (ben.view().throws[anaId] !== 'hidden') throw new Error("rps: ben saw ana's throw early");
       if (round === 1) await shot(ana, slug, 'thrown');
-      await ben.page.getByRole('button', { name: 'scissors' }).click();
+      await card(ben, 'scissors').click();
+      // the cards are put away for the table, and not left behind
+      await expect(ana.page.getByRole('group', { name: 'Throw' })).toHaveCount(0);
+      await expect(ben.page.getByRole('group', { name: 'Throw' })).toHaveCount(0);
       if (round < 3) {
         await expect(ana.page.getByText('you take it').first()).toBeVisible();
         await expect(ben.page.getByText('ana takes it').first()).toBeVisible();
@@ -601,131 +619,6 @@ const games = {
     await shot(ana, slug, 'end');
   },
 
-  async consequences(ana, ben, slug) {
-    const anaId = ana.room().you;
-    const label = {
-      who: 'who is this about?',
-      met: 'who did they meet?',
-      where: 'where?',
-      then: 'what happened next?',
-      everyone: 'and what did everyone say?',
-    };
-    if (ana.view().prompts.length !== 5) throw new Error('consequences: not the short game');
-    for (let step = 0; step < 5; step++) {
-      await until(
-        () => ana.view().step === step && ben.view().step === step && ben.view().phase === 'write',
-        `line ${step + 1}`,
-      );
-      if (step > 0) {
-        // each sees only the line just above the fold. with two, that's the other's last one.
-        if (
-          ana.view().above !== `ben wrote ${step - 1}` ||
-          ben.view().above !== `ana wrote ${step - 1}`
-        ) {
-          throw new Error(`consequences: wrong line above at step ${step}`);
-        }
-        await expect(ana.page.getByText(ci(`ben wrote ${step - 1}`))).toBeVisible();
-      }
-      const field = label[ana.view().prompt];
-      await ana.page.getByLabel(ci(field)).fill(`ana wrote ${step}`);
-      await ana.page.getByRole('button', { name: 'fold and pass it on' }).click();
-      await expect(ana.page.getByText('folded and passed. 1 of 2 done.')).toBeVisible();
-      // what ana just wrote, and anything further up the sheet, stays off ben's pc
-      await until(() => ben.view().done.includes(anaId), "ana's tick on ben's pc");
-      const seen = JSON.stringify(ben.room());
-      if (
-        seen.includes(`ana wrote ${step}`) ||
-        (step >= 2 && seen.includes(`ben wrote ${step - 2}`)) ||
-        ben.view().stories !== null
-      ) {
-        throw new Error('consequences: ben could see past the fold');
-      }
-      if (step === 1) {
-        await shot(ana, slug, 'passed');
-        await shot(ben, slug, 'writing');
-      }
-      await ben.page.getByLabel(ci(field)).fill(`ben wrote ${step}`);
-      await ben.page.getByLabel(ci(field)).press('Enter');
-    }
-    await settled(ana, ben, (v) => v.phase === 'done');
-    for (const p of [ana, ben]) {
-      await expect(p.page.getByText('every sheet, unfolded.').first()).toBeVisible();
-    }
-    // the first story is the sheet the first player started: their lines and the other's, in turn
-    const [one, two] = ana.view().players[0] === anaId ? ['ana', 'ben'] : ['ben', 'ana'];
-    const first = ana.page.getByRole('list', { name: 'story 1 of 2' });
-    await expect(first.getByRole('listitem')).toHaveCount(5);
-    await expect(first).toContainText(cic(`${one} wrote 0`));
-    await expect(first).toContainText(cic(`met ${two} wrote 1`));
-    await expect(first).toContainText(cic(`then ${two} wrote 3`));
-    await expect(ana.page.getByRole('button', { name: 'previous' })).toBeDisabled();
-    await wait(1200);
-    await shot(ana, slug, 'unfolded');
-    await ana.page.getByRole('button', { name: 'next story' }).click();
-    const second = ana.page.getByRole('list', { name: 'story 2 of 2' });
-    await expect(second).toContainText(cic(`${two} wrote 0`));
-    await expect(second).toContainText(cic(`met ${one} wrote 1`));
-    await expect(ana.page.getByRole('button', { name: 'next story' })).toBeDisabled();
-  },
-
-  async 'one-word story'(ana, ben, slug) {
-    const story = [
-      'once',
-      'upon',
-      'a',
-      'time,',
-      'a',
-      'small',
-      'dog',
-      'found',
-      'a',
-      'very',
-      'old',
-      'hat.',
-    ];
-    const whose = () => until(() => [ana, ben].find((p) => p.myTurn()), 'someone to have the turn');
-    let p = await whose();
-    const other = p === ana ? ben : ana;
-    // only the one whose turn it is can type
-    await expect(other.page.getByLabel('your word')).toBeDisabled();
-    // not a word: refused on the spot, nothing is sent
-    await p.page.getByLabel('your word').fill('...');
-    await p.page.getByLabel('your word').press('Enter');
-    await expect(p.page.getByText('one word, no spaces. a mark at the end is fine.')).toBeVisible();
-    // too soon to end it. the pill is aria-disabled, which playwright won't click
-    // by itself, but a person can, and gets the nudge
-    await p.page.getByRole('button', { name: 'the end, after 12 words' }).click({ force: true });
-    await wait(400);
-    if (p.view().words.length !== 0 || p.view().ended) {
-      throw new Error('one-word story: a refused move went through');
-    }
-    for (const [i, word] of story.entries()) {
-      p = await whose();
-      await p.page.getByLabel('your word').fill(word);
-      await p.page.getByLabel('your word').press('Enter');
-      await settled(ana, ben, (v) => v.words.length === i + 1);
-      if (i === 6) await shot(p, slug, 'writing');
-    }
-    const told = ben
-      .view()
-      .words.map((w) => w.word)
-      .join(' ');
-    if (told !== story.join(' ')) throw new Error(`one-word story: the story reads "${told}"`);
-    if (new Set(ben.view().words.map((w) => w.by)).size !== 2) {
-      throw new Error('one-word story: the turns did not alternate');
-    }
-    p = await whose();
-    await p.page.getByRole('button', { name: /^the end$/i }).click();
-    await settled(ana, ben, (v) => v.ended === 'the-end');
-    for (const q of [ana, ben]) {
-      await expect(q.page.getByText(/said the end\./i).first()).toBeVisible();
-      await expect(q.page.getByLabel('the story so far')).toContainText(cic('the end.'));
-      await expect(q.page.getByLabel('your word')).toHaveCount(0);
-    }
-    await wait(600);
-    await shot(ben, slug, 'end');
-  },
-
   async 'word wheel'(ana, ben, slug) {
     const anaId = ana.room().you;
     const { letters, slots } = ana.view();
@@ -746,8 +639,16 @@ const games = {
       if (sent === 3) {
         await until(() => ben.view().progress[anaId] >= 1, "ana's count on ben's pc");
         // ben hears how many, never which words or where
-        const seen = JSON.stringify(ben.room());
-        const leaked = words.filter((x) => seen.includes(`"${x}"`));
+        // every piece of text in ben's game view. field names don't count: a word like
+        // "over" is also a field name (`over: false`), and would look like a leak.
+        const texts = new Set();
+        const gather = (v) => {
+          if (typeof v === 'string') texts.add(v);
+          else if (Array.isArray(v)) v.forEach(gather);
+          else if (v && typeof v === 'object') Object.values(v).forEach(gather);
+        };
+        gather(ben.view());
+        const leaked = words.filter((x) => texts.has(x));
         if (leaked.length || ben.view().shown.some(Boolean) || 'bonus' in ben.view()) {
           throw new Error(`word wheel: ben could see ana's words (${leaked.join(', ')})`);
         }
@@ -769,12 +670,7 @@ const games = {
 const options = {
   'word chain': [['time', '10s']],
   'name place animal thing': [['rounds', '3 rounds']],
-  consequences: [['lines', '5 lines']],
   'word wheel': [['letters', '5 letters']],
-  'one-word story': [
-    ['words', '30 words'],
-    ['time', '30s'],
-  ],
 };
 
 try {

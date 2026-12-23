@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
+  usePresence,
+  usePresenceData,
   useReducedMotion,
   type TargetAndTransition,
   type Transition,
@@ -12,7 +14,18 @@ import { cx } from '../../lib/cx';
 import { settle, softSettle } from '../../lib/motion';
 import { useRoving } from '../../lib/roving';
 import { play } from '../../lib/sound';
-import { HAND, riseFor, slap, Sticker, STILL, stickOn, THING, THING_TILT, TILT } from './stickers';
+import {
+  HAND,
+  LEAVE_S,
+  riseFor,
+  slap,
+  Sticker,
+  STILL,
+  stickOn,
+  THING,
+  THING_TILT,
+  TILT,
+} from './stickers';
 
 /**
  * the table rock paper scissors is played on, shared by the room and by the
@@ -34,6 +47,9 @@ const SHOOT = PUMPS;
 const SETTLED = PUMPS + 1;
 const SETTLE_MS = 650;
 const REVEAL_DONE_MS = PUMPS * BEAT_MS + SETTLE_MS;
+
+/** how long the pick cards stay up after a throw, for them to go: their own leave, and a beat */
+const LEAVE_MS = LEAVE_S * 1000 + 40;
 
 /** -1 while throwing, 0..2 while shaking, SHOOT when the hands open, SETTLED after */
 function useBeat(revealing: boolean, start: number, offset: number, still: boolean): number {
@@ -216,55 +232,15 @@ export function RpsStage({ you, mine, nameOf, round, onThrow }: StageProps) {
       {/* the cards hand over to the table: the one you took comes forward, the rest drop away */}
       <AnimatePresence mode="popLayout" custom={mine}>
         {picking ? (
-          <motion.div
+          <div
             key="pick"
             role="group"
             aria-label={copy.rps.throw}
             onKeyDown={onKeyDown}
-            exit={{ opacity: 0, transition: { duration: 0.16 } }}
             className="grid w-full max-w-[480px] grid-cols-3 gap-3 sm:max-w-[660px] sm:gap-6"
           >
-            {THROWS.map((t, i) => (
-              <motion.button
-                key={t}
-                type="button"
-                {...itemProps(i)}
-                aria-label={copy.rps.pickLabel(copy.rps[t], copy.rps.beatsShort[t])}
-                onClick={() => onThrow(t)}
-                initial="hidden"
-                animate="show"
-                exit="exit"
-                whileHover={still ? undefined : 'lift'}
-                whileFocus={still ? undefined : 'lift'}
-                whileTap={still ? undefined : 'press'}
-                className="group relative flex cursor-pointer touch-manipulation flex-col items-center rounded-md px-1 pt-3 pb-2 select-none"
-              >
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1 left-1 hidden font-mono text-[11px] text-faint sm:block"
-                >
-                  {i + 1}
-                </span>
-                {/* the box is as tall as the tallest hand, and the hands sit on its floor, so the labels line up */}
-                <motion.span
-                  variants={still ? STILL : riseFor(i, TILT[t])}
-                  className="relative block aspect-[97/100] w-[min(100%,150px)] sm:w-[min(100%,200px)]"
-                >
-                  <span className="absolute inset-x-0 bottom-0 block">
-                    <Sticker art={HAND[t]} follow className="w-full" />
-                  </span>
-                  <motion.span
-                    variants={still ? STILL : stickOn(i, THING_TILT[t])}
-                    className="absolute -right-[7%] -bottom-[7%] block w-[46%]"
-                  >
-                    <Sticker art={THING[t]} follow className="w-full" />
-                  </motion.span>
-                </motion.span>
-                <span className="mt-4 text-[15px] text-ink">{copy.rps[t]}</span>
-                <span className="meta mt-0.5">{copy.rps.beatsShort[t]}</span>
-              </motion.button>
-            ))}
-          </motion.div>
+            <PickCards still={still} itemProps={itemProps} onThrow={onThrow} />
+          </div>
         ) : (
           <motion.div key="table" className="flex flex-col items-center">
             <ul className="flex flex-wrap items-end justify-center gap-x-6 gap-y-5 sm:gap-x-10">
@@ -337,6 +313,84 @@ export function RpsStage({ you, mine, nameOf, round, onThrow }: StageProps) {
       </AnimatePresence>
     </div>
   );
+}
+
+type PickCardsProps = {
+  still: boolean;
+  itemProps: ReturnType<typeof useRoving>['itemProps'];
+  onThrow: (choice: Throw) => void;
+};
+
+/**
+ * the three cards. once a hand is thrown the group is on its way out and each card is
+ * sent off: the one that was taken pops, the others drop away.
+ *
+ * the cards go by being sent to `took` and `dropped`, and the group is taken off the
+ * page on a timer. neither waits on an `exit` animation finishing: the pointer is still
+ * on the card you clicked when the table appears under it, and a hover ending in the
+ * middle of an exit cancels it. the exit then never finishes, and the cards stay up,
+ * invisible and in the way, for every round after.
+ */
+function PickCards({ still, itemProps, onThrow }: PickCardsProps) {
+  const [present, safeToRemove] = usePresence();
+  // the cards on screen were drawn before the throw, so which one was taken comes from the presence
+  const took = usePresenceData() as Throw | null | undefined;
+
+  // once the cards have had time to go, say so. the latest `safeToRemove` is kept in a
+  // ref so a fresh one (the stage re-renders every few milliseconds during a reveal)
+  // doesn't restart the wait. if the throw is turned down and the cards come back, the wait is dropped.
+  const release = useRef(safeToRemove);
+  useEffect(() => {
+    release.current = safeToRemove;
+  });
+  useEffect(() => {
+    if (present) return;
+    const id = window.setTimeout(() => release.current?.(), LEAVE_MS);
+    return () => window.clearTimeout(id);
+  }, [present]);
+
+  return THROWS.map((t, i) => (
+    <motion.button
+      key={t}
+      type="button"
+      {...itemProps(i)}
+      aria-label={copy.rps.pickLabel(copy.rps[t], copy.rps.beatsShort[t])}
+      onClick={() => onThrow(t)}
+      initial="hidden"
+      animate={present || still ? 'show' : took === t ? 'took' : 'dropped'}
+      whileHover={still ? undefined : 'lift'}
+      whileFocus={still ? undefined : 'lift'}
+      whileTap={still ? undefined : 'press'}
+      className={cx(
+        'group relative flex cursor-pointer touch-manipulation flex-col items-center rounded-md px-1 pt-3 pb-2 select-none',
+        !present && 'pointer-events-none',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute top-1 left-1 hidden font-mono text-[11px] text-faint sm:block"
+      >
+        {i + 1}
+      </span>
+      {/* the box is as tall as the tallest hand, and the hands sit on its floor, so the labels line up */}
+      <motion.span
+        variants={still ? STILL : riseFor(i, TILT[t])}
+        className="relative block aspect-[97/100] w-[min(100%,150px)] sm:w-[min(100%,200px)]"
+      >
+        <span className="absolute inset-x-0 bottom-0 block">
+          <Sticker art={HAND[t]} follow className="w-full" />
+        </span>
+        <motion.span
+          variants={still ? STILL : stickOn(i, THING_TILT[t])}
+          className="absolute -right-[7%] -bottom-[7%] block w-[46%]"
+        >
+          <Sticker art={THING[t]} follow className="w-full" />
+        </motion.span>
+      </motion.span>
+      <span className="mt-4 text-[15px] text-ink">{copy.rps[t]}</span>
+      <span className="meta mt-0.5">{copy.rps.beatsShort[t]}</span>
+    </motion.button>
+  ));
 }
 
 type HandProps = {

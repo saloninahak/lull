@@ -213,6 +213,24 @@ describe('room server', () => {
     ben.ws.close();
   });
 
+  it('ignores the room code the site puts on the socket address', async () => {
+    // the site connects to /api/ws?code=QBXT, because cloudflare needs it there. here the hello says which room.
+    const code = await createRoom();
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/api/ws?code=${code}`);
+    const inbox: ServerMessage[] = [];
+    ws.on('message', (data) => inbox.push(JSON.parse(data.toString()) as ServerMessage));
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    ws.send(JSON.stringify({ t: 'hello', code, id: ANA, name: 'ana' }));
+    for (let tries = 0; tries < 100 && inbox.length === 0; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(inbox[0]?.t).toBe('room');
+    ws.close();
+  });
+
   it('turns away browsers from other sites when origins are set', async () => {
     await server.close();
     server = await startServer({ port: 0, allowedOrigins: ['http://localhost:5173'] });

@@ -10,10 +10,19 @@ import { playerId } from './identity';
 
 const base = import.meta.env.VITE_ROOM_URL?.trim().replace(/\/$/, '') ?? '';
 
-function wsUrl(): string {
+function wsUrl(code: string): string {
   const root = base || window.location.origin;
-  return `${root.replace(/^http/, 'ws')}/api/ws`;
+  // the code is on the address too. on cloudflare it picks the room's own server;
+  // the node server never looks at it and reads the hello instead.
+  return `${root.replace(/^http/, 'ws')}/api/ws?code=${encodeURIComponent(code.trim())}`;
 }
+
+/**
+ * a quiet word to the server now and then. it keeps the line from being let
+ * go as idle, and it's how the server knows a phone is still there: one that
+ * says nothing for a few of these is shown as away, and its seat is held.
+ */
+const PING_MS = 25_000;
 
 const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
@@ -85,15 +94,20 @@ export function useRoom(code: string, name: string | null) {
     let stopped = false;
     let attempt = 0;
     let retry: number | undefined;
+    let ping: number | undefined;
 
     const open = () => {
-      const ws = new WebSocket(wsUrl());
+      const ws = new WebSocket(wsUrl(code));
       socket.current = ws;
       ws.onopen = () => {
         attempt = 0;
         setConnection('open');
         const hello: ClientMessage = { t: 'hello', code, id: playerId(), name };
         ws.send(JSON.stringify(hello));
+        window.clearInterval(ping);
+        ping = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send('{"t":"ping"}');
+        }, PING_MS);
       };
       ws.onmessage = (event) => {
         let msg: ServerMessage;
@@ -114,6 +128,7 @@ export function useRoom(code: string, name: string | null) {
         }
       };
       ws.onclose = () => {
+        window.clearInterval(ping);
         if (stopped) return;
         setConnection('reconnecting');
         // after 3 minutes of failed reconnects, stop trying and tell the user
@@ -131,6 +146,7 @@ export function useRoom(code: string, name: string | null) {
     return () => {
       stopped = true;
       window.clearTimeout(retry);
+      window.clearInterval(ping);
       socket.current?.close();
       socket.current = null;
     };

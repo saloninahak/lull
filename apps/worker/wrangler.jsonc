@@ -1,0 +1,21 @@
+{
+  // the room server on cloudflare's free plan. one durable object per room:
+  // `pnpm --filter @lull/worker dev` runs it here, `deploy` puts it on cloudflare.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lull-rooms",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomServer" }],
+  },
+  // the free plan only has durable objects that keep their data in sqlite
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomServer"] }],
+
+  // the word list for word sprint is bundled as bytes
+  "rules": [{ "type": "Data", "globs": ["**/*.bin"], "fallthrough": true }],
+
+  // which sites may use the rooms. a * matches one part of an address, so the
+  // second entry covers every vercel preview. empty means any site (`dev` does that).
+  "vars": { "ALLOWED_ORIGINS": "https://lulll.vercel.app,https://lull-*.vercel.app" },
+}

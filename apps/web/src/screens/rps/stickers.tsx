@@ -1,5 +1,5 @@
 import { motion, useReducedMotion, type Transition, type Variants } from 'motion/react';
-import { THROWS, type Throw } from '@lull/game-logic';
+import type { Throw } from '@lull/game-logic';
 // the pictures are real photos, cut out and given a die-cut border (see assets/rps/LICENSE)
 import paperHand from '../../assets/rps/paper-hand.webp';
 import paperThing from '../../assets/rps/paper.webp';
@@ -111,10 +111,19 @@ export function Sticker({ art, className, follow = false, glint }: StickerProps)
 export const STILL: Variants = {
   hidden: { opacity: 0 },
   show: { opacity: 1, transition: { duration: 0.18 } },
-  exit: { opacity: 0, transition: { duration: 0.1 } },
 };
 
-/** the pick cards: land one after another, lift when reached for, press when tapped */
+/** how long the pick cards take to go once a hand is thrown, in seconds */
+export const LEAVE_S = 0.16;
+
+/**
+ * the pick cards: land one after another, lift when reached for, press when tapped.
+ *
+ * going is `took` and `dropped`, states the card is sent to, and not an `exit`. a hover
+ * that ends part way through an exit (the pointer is still over the card you clicked
+ * when the table appears under it) cancels the exit. it then never finishes, and the
+ * cards stay up, invisible and in the way, for every round after.
+ */
 export function riseFor(i: number, tilt: number): Variants {
   return {
     hidden: { opacity: 0, y: 30, scale: 1.3, rotate: tilt + 9 },
@@ -137,17 +146,15 @@ export function riseFor(i: number, tilt: number): Variants {
       rotate: 0,
       transition: { type: 'spring', stiffness: 600, damping: 30 },
     },
-    // the one you took pops a little as it goes, the others drop away.
-    // `chosen` comes from the presence.
-    exit: (chosen: Throw | null) =>
-      chosen === THROWS[i]
-        ? { opacity: 0, y: -8, scale: 1.1, rotate: 0, transition: { duration: 0.16 } }
-        : { opacity: 0, y: 14, scale: 0.9, transition: { duration: 0.16 } },
+    // the one you took pops a little as it goes, the others drop away
+    took: { opacity: 0, y: -8, scale: 1.1, rotate: 0, transition: { duration: LEAVE_S } },
+    dropped: { opacity: 0, y: 14, scale: 0.9, transition: { duration: LEAVE_S } },
   };
 }
 
 /** the small sticker on a card's corner pops on a beat after the big one */
 export function stickOn(i: number, tilt: number): Variants {
+  const away = { opacity: 0, scale: 0.5, transition: { duration: LEAVE_S - 0.02 } };
   return {
     hidden: { opacity: 0, scale: 0.3, rotate: tilt - 24 },
     show: {
@@ -162,6 +169,7 @@ export function stickOn(i: number, tilt: number): Variants {
       transition: { type: 'spring', stiffness: 420, damping: 20 },
     },
     press: { scale: 0.9, transition: { duration: 0.08 } },
-    exit: { opacity: 0, scale: 0.5, transition: { duration: 0.14 } },
+    took: away,
+    dropped: away,
   };
 }

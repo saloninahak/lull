@@ -2,6 +2,7 @@ node_modules
 dist
 .shots
 .tmp-*
+.wrangler
 *.log
 .DS_Store
 

@@ -1,3 +1,10 @@
 packages:
   - apps/*
   - packages/*
+
+# wrangler (cloudflare's command line, used by apps/worker) brings in esbuild and
+# workerd. both have install scripts, and neither needs them: each ships its
+# program in a platform package.
+allowBuilds:
+  esbuild: false
+  workerd: false

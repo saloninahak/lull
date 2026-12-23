@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @lull/web --filter @lull/server dev",
     "dev:lan": "pnpm --parallel --filter @lull/web --filter @lull/server dev:lan",
+    "dev:edge": "pnpm --parallel --filter @lull/web --filter @lull/worker dev",
+    "deploy:rooms": "pnpm --filter @lull/worker deploy",
     "dev:web": "pnpm --filter @lull/web dev",
     "dev:server": "pnpm --filter @lull/server dev",
     "start": "node apps/server/src/main.ts",

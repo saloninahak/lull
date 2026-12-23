@@ -29,7 +29,7 @@ Puzzles are generated fresh each time, and each one has exactly one solution.
 - Friends join with just a name. It's saved on their device, nothing more.
 - Anyone in the room can suggest a game. Everyone sees who is in, and when all of you say "I'm in" the round starts. Someone slow? Anyone can start it anyway. Switch games or go again as often as you like. Nobody leaves and nobody needs a new code.
 - If your connection drops, your seat is held for two minutes.
-- Rooms live in memory on the server and close soon after everyone leaves. Nothing is stored.
+- Rooms close soon after everyone leaves. Nothing about the people in them is kept: a room is held for a few minutes so a dropped phone can come back, then it is gone.
 - The server checks every move, so nobody can peek at a private card or a hidden word. It simply never gets sent to them.
 
 ## Running it locally
@@ -43,6 +43,8 @@ pnpm dev
 ```
 
 That starts the site on http://localhost:5173 and the room server on port 1999. Vite passes `/api` through to the server, so rooms just work.
+
+To run the rooms the way they run on Cloudflare (see below), use `pnpm dev:edge` instead. It is the same site and the same rules, with the rooms on Cloudflare's own runtime.
 
 To play with friends on the same wifi, run `pnpm host`. It builds the site and serves it together with the rooms on one port (14087 by default), and prints the address to share. Keep the window open while you play.
 
@@ -63,6 +65,7 @@ The browser scripts use Playwright. If it asks, run `npx playwright install chro
 apps/
   web/               React + TypeScript + Vite, Tailwind, Motion
   server/            a small Node server: HTTP for creating rooms, websockets for playing
+  worker/            the same rooms on Cloudflare: one Durable Object per room
 packages/
   game-logic/        every game's rules as plain, tested TypeScript
 ```
@@ -82,7 +85,27 @@ The site is static, and the rooms need one always-running Node process, so they 
 | `VITE_ROOM_URL` | Where your room server lives, e.g. `https://your-rooms.example.com` |
 | `VITE_CONTACT_EMAIL` | Optional. Shows an "email me" link on the home page |
 
-**The rooms** go on anything that runs Node and keeps websockets open (deployed on Render; `render.yaml` is included). Start it with `node apps/server/src/main.ts` and set:
+**The rooms** have two homes. Both answer on the same addresses and run the same rules, so the site works with either. `/api/health` answers `{"ok":true}` when the rooms are up.
+
+### On Cloudflare (free, always ready)
+
+`apps/worker` runs each room as its own Durable Object on Cloudflare's free plan. There is no server to run out of credits and nothing sleeps. One-time setup, with a free Cloudflare account:
+
+```bash
+pnpm install
+pnpm --filter @lull/worker exec wrangler login
+pnpm deploy:rooms
+```
+
+Wrangler prints the address, like `https://lull-rooms.your-name.workers.dev`. Set it as `VITE_ROOM_URL` on the site and redeploy the site.
+
+The sites allowed to connect are `ALLOWED_ORIGINS` in `apps/worker/wrangler.jsonc` (a `*` matches one part of an address, so `https://lull-*.vercel.app` covers every preview). Change it there if the site moves, then deploy again.
+
+The free plan allows about 100,000 requests a day, and incoming socket messages count as one twentieth of a request, which is roughly 2 million messages. Open rooms use up to about 28 room-hours a day. That is far more than a group of friends needs. If a day's allowance ever runs out, rooms stop until midnight UTC, and Cloudflare's paid plan lifts the limit. Rooms are saved a few seconds after they change, so a restart or a deploy keeps them, and a dropped seat is held for two minutes.
+
+### On any Node host
+
+The same rooms also run on anything that runs Node and keeps websockets open (`render.yaml` is included for Render). Start it with `node apps/server/src/main.ts` and set:
 
 | Variable | What it does |
 | --- | --- |
@@ -91,11 +114,9 @@ The site is static, and the rooms need one always-running Node process, so they 
 | `ALLOWED_ORIGINS` | Comma-separated sites allowed to connect, e.g. `https://lull.vercel.app`. A `*` matches one part of an address, so `https://lull-*.vercel.app` covers every preview |
 | `TRUST_PROXY` | Set to `1` behind a host's proxy, so rate limits see the real visitor |
 
-`/api/health` answers `{"ok":true}` when the server is up.
+Free Node hosts put idle servers to sleep, so the first room after a quiet while can take a minute to wake. The site nudges the server awake as soon as someone opens the home page.
 
-Free hosts put idle servers to sleep, so the first room after a quiet while can take a minute to wake. The site nudges the server awake as soon as someone opens the home page.
-
-A redeploy or restart closes any open rooms, so it's best to do it when nobody's mid-game.
+Here rooms live only in memory, so a redeploy or restart closes any open rooms. It's best to do it when nobody's mid-game.
 
 ## Good to know
 

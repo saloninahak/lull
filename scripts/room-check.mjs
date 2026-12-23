@@ -78,13 +78,15 @@ try {
     await ben.shot('join');
     await ben.page.getByRole('button', { name: /^join( a room)?$/i }).click();
     await ben.page.waitForURL(`**/r/${code}`);
-    await expect(ben.page.getByText('ana starts the game.')).toBeVisible();
-    await expect(ana.page.getByText('everyone here? start when ready.')).toBeVisible();
+    // the host's pick is already a suggestion, and ben is asked
+    await expect(ben.page.getByText(/^ana suggests /i)).toBeVisible();
+    await expect(ana.page.getByText(/^you suggested /i)).toBeVisible();
     await wait(400);
     await ana.shot('lobby');
 
     /* play ------------------------------------------------------------------ */
-    await ana.page.getByRole('button', { name: /^start$/i }).click();
+    // with everyone in, it starts by itself
+    await ben.page.getByRole('button', { name: "I'm in" }).click();
     await expect(ana.page.getByRole('group', { name: 'your card' })).toBeVisible();
     await expect(ben.page.getByRole('group', { name: 'your card' })).toBeVisible();
     await expect(ana.page.locator('[aria-live="polite"]').first()).toHaveText(
